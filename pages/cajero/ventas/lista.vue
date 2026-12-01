@@ -5746,6 +5746,7 @@ export default {
 
           rows.push({
             regional: this.regionalReporteFactura(factura, branch),
+            fecha: String(factura?.fecha || '').trim(),
             numeroFactura,
             importe: Number(factura?.importe || 0),
             cajera: String(factura?.cajera || 'Sin usuario').trim(),
@@ -5830,7 +5831,17 @@ export default {
           const [year, month, day] = String(value || '').split('-');
           return year && month && day ? `${day}/${month}/${year}` : value;
         };
-        const columnNames = ['Regional', 'Nro. de factura', 'Importe (Bs)', 'Cajera', 'Método de pago', 'Estado de factura'];
+        const toExcelDate = (value) => {
+          const match = String(value || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+          if (!match) {
+            return '';
+          }
+
+          const [, year, month, day, hour = '00', minute = '00', second = '00'] = match;
+          const date = new Date(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second));
+          return Number.isNaN(date.getTime()) ? '' : date;
+        };
+        const columnNames = ['Regional', 'Fecha', 'Nro. de factura', 'Importe (Bs)', 'Cajera', 'Método de pago', 'Estado de factura'];
         const border = {
           top: { style: 'thin', color: { argb: 'FF6B7280' } },
           left: { style: 'thin', color: { argb: 'FF6B7280' } },
@@ -5845,6 +5856,7 @@ export default {
         });
         sheet.columns = [
           { width: 28 },
+          { width: 21 },
           { width: 19 },
           { width: 16 },
           { width: 30 },
@@ -5859,26 +5871,26 @@ export default {
           fitToHeight: 0,
           margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
         };
-        sheet.mergeCells(1, 1, 1, 6);
+        sheet.mergeCells(1, 1, 1, 7);
         const titleCell = sheet.getCell('A1');
         titleCell.value = 'DETALLE DE FACTURAS POR REGIONAL';
         titleCell.font = { name: 'Calibri', size: 13, bold: true };
         titleCell.alignment = { vertical: 'middle', horizontal: 'left' };
         titleCell.fill = sectionFill;
-        for (let column = 1; column <= 6; column += 1) sheet.getCell(1, column).border = border;
+        for (let column = 1; column <= 7; column += 1) sheet.getCell(1, column).border = border;
         sheet.getRow(1).height = 32;
 
         sheet.mergeCells('A2:C2');
         sheet.getCell('A2').value = `Emitido por: ${this.currentPdfUserLabel()}`;
         sheet.getCell('A2').font = { name: 'Calibri', size: 10 };
         sheet.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left' };
-        sheet.mergeCells('D2:F2');
+        sheet.mergeCells('D2:G2');
         sheet.getCell('D2').value = `Fecha y hora: ${this.currentPdfTimestamp()}`;
         sheet.getCell('D2').font = { name: 'Calibri', size: 10 };
         sheet.getCell('D2').alignment = { vertical: 'middle', horizontal: 'right' };
         sheet.getRow(2).height = 22;
 
-        sheet.mergeCells('A3:F3');
+        sheet.mergeCells('A3:G3');
         sheet.getCell('A3').value = `Período: ${formatReportDate(exportStartDate)} al ${formatReportDate(exportEndDate)}  |  Regional: Todas las regionales  |  Orden: número de factura descendente  |  ${rows.length} registros`;
         sheet.getCell('A3').font = { name: 'Calibri', size: 10, italic: true };
         sheet.getCell('A3').alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
@@ -5886,13 +5898,13 @@ export default {
 
         regionalGroups.forEach((group) => {
           const regionalTitleRow = sheet.rowCount + 1;
-          sheet.mergeCells(regionalTitleRow, 1, regionalTitleRow, 6);
+          sheet.mergeCells(regionalTitleRow, 1, regionalTitleRow, 7);
           const regionalTitle = sheet.getCell(regionalTitleRow, 1);
           regionalTitle.value = `${group.regional.toLocaleUpperCase('es-BO')}  ·  ${group.invoices.length} factura(s)`;
           regionalTitle.font = { name: 'Calibri', size: 11, bold: true };
           regionalTitle.fill = sectionFill;
           regionalTitle.alignment = { vertical: 'middle', horizontal: 'left' };
-          for (let column = 1; column <= 6; column += 1) sheet.getCell(regionalTitleRow, column).border = border;
+          for (let column = 1; column <= 7; column += 1) sheet.getCell(regionalTitleRow, column).border = border;
           sheet.getRow(regionalTitleRow).height = 24;
 
           const tableHeaderRow = sheet.rowCount + 1;
@@ -5908,6 +5920,7 @@ export default {
           group.invoices.forEach((invoice, index) => {
             const row = sheet.addRow([
               invoice.regional,
+              toExcelDate(invoice.fecha),
               invoice.numeroFactura,
               invoice.importe,
               invoice.cajera,
@@ -5915,23 +5928,24 @@ export default {
               invoice.estadoFactura
             ]);
             row.height = 20;
-            row.getCell(3).numFmt = '"Bs" #,##0.00';
+            row.getCell(2).numFmt = 'dd/mm/yyyy hh:mm';
+            row.getCell(4).numFmt = '"Bs" #,##0.00';
             row.eachCell((cell) => {
               cell.font = { name: 'Calibri', size: 10 };
-              cell.alignment = { vertical: 'middle', horizontal: cell.col === 3 ? 'right' : 'left', wrapText: true };
+              cell.alignment = { vertical: 'middle', horizontal: cell.col === 4 ? 'right' : 'left', wrapText: true };
               cell.border = border;
             });
-            const statusCell = row.getCell(6);
+            const statusCell = row.getCell(7);
             const statusColors = invoiceStatusColors(invoice.estadoFactura);
             statusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusColors.fill } };
             statusCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: statusColors.font } };
             statusCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
           });
 
-          const subtotalRow = sheet.addRow(['', `Total ${group.regional}`, group.total, '', '', '']);
+          const subtotalRow = sheet.addRow(['', '', `Total ${group.regional}`, group.total, '', '', '']);
           subtotalRow.height = 22;
-          subtotalRow.getCell(3).numFmt = '"Bs" #,##0.00';
-          subtotalRow.getCell(3).alignment = { horizontal: 'right', vertical: 'middle' };
+          subtotalRow.getCell(4).numFmt = '"Bs" #,##0.00';
+          subtotalRow.getCell(4).alignment = { horizontal: 'right', vertical: 'middle' };
           subtotalRow.eachCell((cell) => {
             cell.font = { name: 'Calibri', size: 10, bold: true };
             cell.fill = sectionFill;
@@ -5944,6 +5958,7 @@ export default {
         });
         filterSheet.columns = [
           { width: 28 },
+          { width: 21 },
           { width: 19 },
           { width: 16 },
           { width: 30 },
@@ -5958,25 +5973,25 @@ export default {
           fitToHeight: 0,
           margins: { left: 0.3, right: 0.3, top: 0.4, bottom: 0.4, header: 0.2, footer: 0.2 }
         };
-        filterSheet.mergeCells('A1:F1');
+        filterSheet.mergeCells('A1:G1');
         filterSheet.getCell('A1').value = 'FACTURAS — FILTROS Y CONSULTA';
         filterSheet.getCell('A1').font = { name: 'Calibri', size: 13, bold: true };
         filterSheet.getCell('A1').alignment = { vertical: 'middle', horizontal: 'left' };
         filterSheet.getCell('A1').fill = sectionFill;
-        for (let column = 1; column <= 6; column += 1) filterSheet.getCell(1, column).border = border;
+        for (let column = 1; column <= 7; column += 1) filterSheet.getCell(1, column).border = border;
         filterSheet.getRow(1).height = 30;
 
         filterSheet.mergeCells('A2:C2');
         filterSheet.getCell('A2').value = `Emitido por: ${this.currentPdfUserLabel()}`;
         filterSheet.getCell('A2').font = { name: 'Calibri', size: 10 };
         filterSheet.getCell('A2').alignment = { vertical: 'middle', horizontal: 'left' };
-        filterSheet.mergeCells('D2:F2');
+        filterSheet.mergeCells('D2:G2');
         filterSheet.getCell('D2').value = `Fecha y hora: ${this.currentPdfTimestamp()}`;
         filterSheet.getCell('D2').font = { name: 'Calibri', size: 10 };
         filterSheet.getCell('D2').alignment = { vertical: 'middle', horizontal: 'right' };
         filterSheet.getRow(2).height = 22;
 
-        filterSheet.mergeCells('A3:F3');
+        filterSheet.mergeCells('A3:G3');
         filterSheet.getCell('A3').value = `Período: ${formatReportDate(exportStartDate)} al ${formatReportDate(exportEndDate)}  |  Todas las regionales  |  Orden: número de factura descendente  |  Usa los filtros de encabezado para combinar Regional, Estado, método de pago y otros campos`;
         filterSheet.getCell('A3').font = { name: 'Calibri', size: 10, italic: true };
         filterSheet.getCell('A3').alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
@@ -5993,6 +6008,7 @@ export default {
           columns: columnNames.map((name) => ({ name, filterButton: true })),
           rows: filterTableRows.map((invoice) => [
             invoice.regional,
+            toExcelDate(invoice.fecha),
             invoice.numeroFactura,
             invoice.importe,
             invoice.cajera,
@@ -6011,13 +6027,14 @@ export default {
         filterTableRows.forEach((invoice, index) => {
           const excelRow = filterSheet.getRow(filterTableHeaderRow + index + 1);
           excelRow.height = 20;
-          excelRow.getCell(3).numFmt = '"Bs" #,##0.00';
+          excelRow.getCell(2).numFmt = 'dd/mm/yyyy hh:mm';
+          excelRow.getCell(4).numFmt = '"Bs" #,##0.00';
           excelRow.eachCell((cell) => {
             cell.font = { name: 'Calibri', size: 10 };
-            cell.alignment = { vertical: 'middle', horizontal: cell.col === 3 ? 'right' : 'left', wrapText: true };
+            cell.alignment = { vertical: 'middle', horizontal: cell.col === 4 ? 'right' : 'left', wrapText: true };
             cell.border = border;
           });
-          const statusCell = excelRow.getCell(6);
+          const statusCell = excelRow.getCell(7);
           const statusColors = invoiceStatusColors(invoice?.estadoFactura);
           statusCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: statusColors.fill } };
           statusCell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: statusColors.font } };
