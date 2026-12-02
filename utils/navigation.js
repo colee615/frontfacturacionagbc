@@ -13,7 +13,7 @@ export const navigation = [
   { label: 'Administración', items: [
     { title: 'Usuarios', to: '/panel/usuarios/', icon: 'users', permission: 'usuarios.manage', view: 'usuarios', description: 'Gestiona las cuentas y los accesos de tu equipo.' },
     { title: 'Roles y permisos', to: '/panel/seguridad/', icon: 'shield', permission: 'rbac.manage', view: 'seguridad', description: 'Organiza los roles y permisos de cada módulo.' },
-    { title: 'Integraciones', to: '/panel/integration-tokens/', icon: 'key', permission: 'rbac.manage', view: 'seguridad', description: 'Administra los tokens de conexión con otros sistemas.' }
+    { title: 'Integraciones', to: '/panel/integration-tokens/', icon: 'key', permission: 'integration.tokens.manage', view: 'seguridad', description: 'Administra los tokens de conexión con otros sistemas.' }
   ] }
 ];
 

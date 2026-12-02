@@ -4,7 +4,7 @@
     <input
       ref="contractPdfInput"
       type="file"
-      accept="application/pdf,.pdf"
+      accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx"
       class="visually-hidden-input"
       @change="handleContractPdfSelected"
     />
@@ -406,24 +406,24 @@
                               v-if="isServicioContratoVenta(venta) && !isAnuladaVenta(venta)"
                               class="action-secondary-btn"
                               type="button"
-                              :aria-label="contractPdfUploadingVentaId === venta.id ? 'Subiendo PDF de contrato' : (contractPdfUrl(venta) ? 'Reemplazar PDF de contrato' : 'Subir PDF de contrato')"
-                              :title="contractPdfUploadingVentaId === venta.id ? 'Subiendo PDF de contrato' : (contractPdfUrl(venta) ? 'Reemplazar PDF de contrato' : 'Subir PDF de contrato')"
+                              :aria-label="contractPdfUploadingVentaId === venta.id ? 'Subiendo documento de contrato' : (contractPdfUrl(venta) ? 'Reemplazar documento de contrato' : 'Subir documento de contrato')"
+                              :title="contractPdfUploadingVentaId === venta.id ? 'Subiendo documento de contrato' : (contractPdfUrl(venta) ? 'Reemplazar documento de contrato' : 'Subir documento de contrato')"
                               :disabled="contractPdfUploadingVentaId === venta.id"
                               @click="openContractPdfPicker(venta)"
                             >
                               <i class="fas fa-upload"></i>
-                              <span class="table-action-label">{{ contractPdfUploadingVentaId === venta.id ? 'Subiendo...' : (contractPdfUrl(venta) ? 'Reemplazar PDF' : 'Subir PDF') }}</span>
+                              <span class="table-action-label">{{ contractPdfUploadingVentaId === venta.id ? 'Subiendo...' : (contractPdfUrl(venta) ? 'Reemplazar documento' : 'Subir documento') }}</span>
                             </button>
                             <button
                               v-if="contractPdfUrl(venta)"
                               class="action-secondary-btn"
                               type="button"
-                              aria-label="Abrir PDF del contrato"
-                              title="Abrir PDF del contrato"
-                              @click="openContractPdf(venta)"
+                              :aria-label="`Abrir documento ${contractPdfFormat(venta)} del contrato`"
+                              :title="`Abrir documento ${contractPdfFormat(venta)} del contrato`"
+                              @click="openContractDocument(venta)"
                             >
-                              <i class="fas fa-file-pdf"></i>
-                              <span class="table-action-label">PDF contrato</span>
+                              <i :class="contractPdfIcon(venta)"></i>
+                              <span class="table-action-label">{{ contractPdfFormat(venta) }} contrato</span>
                             </button>
                             <a
                               v-if="pdfOriginalUrl(venta)"
@@ -2285,20 +2285,32 @@ export default {
         || ''
       ).trim();
     },
-    async openContractPdf(venta) {
-      const pdfUrl = this.contractPdfUrl(venta);
-      if (!pdfUrl) {
+    contractPdfDocument(venta) {
+      return venta?.contratoPdf || venta?.contrato_pdf || null;
+    },
+    contractPdfFormat(venta) {
+      const document = this.contractPdfDocument(venta);
+      const name = String(document?.nombre || document?.path || this.contractPdfUrl(venta)).toLowerCase();
+      const extension = name.split('.').pop();
+      return ({ pdf: 'PDF', doc: 'Word', docx: 'Word' })[extension] || 'documento';
+    },
+    contractPdfIcon(venta) {
+      return this.contractPdfFormat(venta) === 'Word' ? 'fas fa-file-word' : 'fas fa-file-pdf';
+    },
+    async openContractDocument(venta) {
+      const documentUrl = this.contractPdfUrl(venta);
+      if (!documentUrl) {
         await this.$swal.fire({
           icon: 'warning',
-          title: 'PDF no disponible',
-          text: 'Esta venta todavia no tiene un PDF de contrato accesible.'
+          title: 'Documento no disponible',
+          text: 'Esta venta todavía no tiene un documento de contrato accesible.'
         });
         return;
       }
 
-      const popup = window.open(pdfUrl, '_blank', 'noopener');
+      const popup = window.open(documentUrl, '_blank', 'noopener');
       if (!popup) {
-        window.location.href = pdfUrl;
+        window.location.href = documentUrl;
       }
     },
     openContractPdfPicker(venta) {
@@ -2333,13 +2345,23 @@ export default {
       }
 
       const fileName = String(file.name || '').toLowerCase();
-      const isPdf = file.type === 'application/pdf' || fileName.endsWith('.pdf');
-      if (!isPdf) {
+      const extension = fileName.split('.').pop();
+      if (!['pdf', 'doc', 'docx'].includes(extension)) {
         this.pendingContractPdfVentaId = null;
         await this.$swal.fire({
           icon: 'warning',
           title: 'Archivo inválido',
-          text: 'Solo se permiten archivos PDF para ventas de contrato.'
+          text: 'Adjunta un documento PDF, DOC o DOCX para la venta de contrato.'
+        });
+        return;
+      }
+
+      if (Number(file.size || 0) > 20 * 1024 * 1024) {
+        this.pendingContractPdfVentaId = null;
+        await this.$swal.fire({
+          icon: 'warning',
+          title: 'Archivo demasiado grande',
+          text: 'El documento no puede superar los 20 MB.'
         });
         return;
       }
@@ -2359,8 +2381,8 @@ export default {
       this.pendingContractPdfVentaId = null;
 
       this.$swal.fire({
-        title: 'Subiendo PDF...',
-        text: 'Estamos adjuntando el archivo del contrato a la venta seleccionada.',
+        title: 'Subiendo documento...',
+        text: 'Estamos adjuntando el documento del contrato a la venta seleccionada.',
         allowOutsideClick: false,
         allowEscapeKey: false,
         showConfirmButton: false,
@@ -2394,13 +2416,13 @@ export default {
         }
 
         this.$swal.close();
-        await this.notifyAnulacion('success', 'PDF cargado', response?.message || 'El PDF del contrato se cargo correctamente.');
+        await this.notifyAnulacion('success', 'Documento cargado', response?.message || 'El documento del contrato se cargó correctamente.');
       } catch (error) {
         this.$swal.close();
         await this.$swal.fire({
           icon: 'error',
-          title: 'No se pudo subir el PDF',
-          text: error?.response?.data?.message || 'Ocurrio un problema al adjuntar el PDF del contrato.'
+          title: 'No se pudo subir el documento',
+          text: error?.response?.data?.message || 'Ocurrió un problema al adjuntar el documento del contrato.'
         });
       } finally {
         this.contractPdfUploadingVentaId = null;

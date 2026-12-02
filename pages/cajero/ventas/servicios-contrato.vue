@@ -135,11 +135,12 @@
                       <tr v-if="isCompanyExpanded(item)" :key="`subgrupos-${companyKey(item)}`" class="service-subgroups-row">
                         <td colspan="8">
                           <div class="service-subgroups-wrap">
-                            <div class="service-subgroups-title">Subgrupos por NIT</div>
+                            <div class="service-subgroups-title">Desglose por NIT y unidad del cliente</div>
                             <table class="service-subgroups-table">
                               <thead>
                                 <tr>
                                   <th>NIT</th>
+                                  <th>Unidad / oficina</th>
                                   <th>Servicios</th>
                                   <th>Total</th>
                                   <th>Cantidad</th>
@@ -150,8 +151,12 @@
                                 </tr>
                               </thead>
                               <tbody>
-                                <tr v-for="subgrupo in item.subgrupos || []" :key="`${companyKey(item)}-${subgrupo.nit}`">
+                                <tr v-for="subgrupo in item.subgrupos || []" :key="`${companyKey(item)}-${subgrupo.nit}-${subgrupo.empresaCodigoCliente || 'SIN-UNIDAD'}`">
                                   <td><strong>{{ subgrupo.nit }}</strong></td>
+                                  <td>
+                                    <strong>{{ unidadClienteLabel(subgrupo.empresaCodigoCliente) }}</strong>
+                                    <small>{{ subgrupo.empresaCodigoCliente || 'Código sin asignar' }}</small>
+                                  </td>
                                   <td>{{ subgrupo.servicioMuestra || '-' }}</td>
                                   <td class="service-amount">{{ formatCurrency(subgrupo.totalMonto) }}</td>
                                   <td>{{ formatNumber(subgrupo.totalCantidad) }}</td>
@@ -159,7 +164,7 @@
                                   <td>{{ subgrupo.cantidadDetalles }}</td>
                                   <td>{{ formatDateTime(subgrupo.ultimaFecha) }}</td>
                                   <td>
-                                    <button type="button" class="service-btn service-btn-secondary service-btn-inline" @click="openClientModal(item, subgrupo.nit)">
+                                    <button type="button" class="service-btn service-btn-secondary service-btn-inline" @click="openClientModal(item, subgrupo.nit, subgrupo.empresaCodigoCliente || '__SIN_UNIDAD__')">
                                       Ver facturas
                                     </button>
                                   </td>
@@ -179,7 +184,7 @@
                 <div class="service-modal-card">
                   <div class="service-table-head">
                     <div>
-                      <h3>{{ activeClient.razonSocial || 'Sin raz&oacute;n social' }}</h3>
+                      <h3>{{ activeClient.razonSocial || 'Sin raz&oacute;n social' }}<small v-if="activeClient.empresaCodigoCliente"> · {{ unidadClienteLabel(activeClient.empresaCodigoCliente) }}</small></h3>
                       <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ activeClient.cantidadVentas }} factura(s) de contrato.</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary" @click="closeClientModal">
@@ -193,21 +198,26 @@
                         <tr>
                           <th>N&uacute;mero factura</th>
                           <th>NIT</th>
+                          <th>Unidad / oficina</th>
                           <th>Detalle</th>
                           <th>Total factura</th>
+                          <th>Número de nota</th>
                           <th>Importe de nota</th>
                           <th>Comparaci&oacute;n</th>
                           <th>Fecha de nota</th>
-                          <th>Documento</th>
+                          <th>Documento nota</th>
+                          <th>Multa (número / Bs)</th>
+                          <th>Fecha de multa</th>
+                          <th>Documento multa</th>
                           <th>Acci&oacute;n</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr v-if="detailLoading">
-                          <td colspan="9">Cargando detalle del cliente...</td>
+                          <td colspan="14">Cargando detalle del cliente...</td>
                         </tr>
                         <tr v-else-if="!activeInvoices.length">
-                          <td colspan="9">No hay facturas de contrato para este cliente con los filtros actuales.</td>
+                          <td colspan="14">No hay facturas de contrato para este cliente con los filtros actuales.</td>
                         </tr>
                         <tr v-for="invoice in activeInvoices" :key="`nota-${invoice.ventaId || invoice.numeroFactura}`">
                           <td>
@@ -215,8 +225,10 @@
                             <small class="service-invoice-reference">{{ invoice.codigoOrden || invoice.codigoSeguimiento || '' }}</small>
                           </td>
                           <td>{{ invoice.nit || '-' }}</td>
+                          <td>{{ unidadClienteLabel(invoice.empresaCodigoCliente) }}</td>
                           <td class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') || '-' }}</td>
                           <td class="service-amount">{{ formatCurrency(invoice.totalFactura) }}</td>
+                          <td>{{ invoice.notaFactura ? (invoice.notaFactura.numero || '-') : '-' }}</td>
                           <td>{{ invoice.notaFactura ? formatCurrency(invoice.notaFactura.importe) : '-' }}</td>
                           <td>
                             <span v-if="!invoice.notaFactura" class="service-note-status service-note-status-empty">Sin nota</span>
@@ -227,7 +239,21 @@
                           <td>{{ formatNoteDate(invoice.notaFactura && invoice.notaFactura.fecha) }}</td>
                           <td>
                             <a v-if="invoice.notaFactura && invoice.notaFactura.url" class="service-note-link" :href="invoice.notaFactura.url" target="_blank" rel="noopener">
-                              <i class="fas fa-file-pdf"></i> Ver PDF
+                              <i :class="notaFacturaIcon(invoice.notaFactura)"></i> Ver {{ notaFacturaFormato(invoice.notaFactura) }}
+                            </a>
+                            <span v-else>-</span>
+                          </td>
+                          <td>
+                            <template v-if="invoice.multaFactura">
+                              <strong>{{ invoice.multaFactura.numero || '-' }}</strong>
+                              <small>{{ invoice.multaFactura.importe !== null && invoice.multaFactura.importe !== undefined ? formatCurrency(invoice.multaFactura.importe) : 'Sin importe' }}</small>
+                            </template>
+                            <span v-else>-</span>
+                          </td>
+                          <td>{{ formatNoteDate(invoice.multaFactura && invoice.multaFactura.fecha) }}</td>
+                          <td>
+                            <a v-if="invoice.multaFactura && invoice.multaFactura.url" class="service-note-link" :href="invoice.multaFactura.url" target="_blank" rel="noopener">
+                              <i :class="notaFacturaIcon(invoice.multaFactura)"></i> Ver {{ notaFacturaFormato(invoice.multaFactura) }}
                             </a>
                             <span v-else>-</span>
                           </td>
@@ -236,11 +262,11 @@
                               type="button"
                               class="service-btn service-btn-secondary service-btn-inline"
                               :disabled="!invoice.ventaId || noteUploadingVentaId === invoice.ventaId"
-                              :title="invoice.ventaId ? '' : 'Esta factura no tiene una venta vinculada para adjuntar la nota.'"
+                              :title="invoice.ventaId ? '' : 'Esta factura no tiene una venta vinculada para adjuntar el documento.'"
                               @click="openNotaFacturaModal(invoice)"
                             >
                               <i class="fas fa-upload"></i>
-                              {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : (invoice.notaFactura ? 'Reemplazar nota' : 'Subir nota') }}
+                              {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : 'Cargar nota / multa' }}
                             </button>
                           </td>
                         </tr>
@@ -254,36 +280,64 @@
                 <form class="service-modal-card service-note-modal-card" @submit.prevent="uploadNotaFactura">
                   <div class="service-table-head">
                     <div>
-                      <h3>{{ notaFacturaModal.notaFactura ? 'Reemplazar nota de pago' : 'Subir nota de pago' }}</h3>
+                      <h3>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Cargar multa' : 'Cargar nota de pago' }}</h3>
                       <p>Factura {{ notaFacturaModal.numeroFactura || 'sin n&uacute;mero' }} · Total facturado {{ formatCurrency(notaFacturaModal.totalFactura) }}</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary service-btn-inline" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cerrar</button>
                   </div>
 
                   <label class="service-note-field">
-                    <span>Documento de la nota (PDF)</span>
-                    <input type="file" accept="application/pdf,.pdf" required @change="handleNotaFacturaFile" />
-                    <small v-if="notaFacturaForm.archivo">{{ notaFacturaForm.archivo.name }}</small>
+                    <span>Tipo de documento</span>
+                    <select v-model="notaFacturaForm.tipoDocumento" required @change="syncTipoDocumentoFields">
+                      <option value="nota">Nota de pago</option>
+                      <option value="multa">Multa</option>
+                    </select>
+                  </label>
+                  <label class="service-note-field">
+                    <span>Factor de agrupación / unidad del cliente</span>
+                    <select v-model="notaFacturaForm.empresaCodigoCliente">
+                      <option value="">Sin unidad asignada</option>
+                      <optgroup v-for="grupo in unidadClienteOpcionesModal" :key="grupo.grupo" :label="grupo.grupo">
+                        <option v-for="unidad in grupo.unidades" :key="unidad.codigo" :value="unidad.codigo">{{ unidad.nombre }} · {{ unidad.codigo }}</option>
+                      </optgroup>
+                      <option v-if="notaFacturaModal.empresaCodigoCliente && !unidadClienteExiste(notaFacturaModal.empresaCodigoCliente)" :value="notaFacturaModal.empresaCodigoCliente">{{ notaFacturaModal.empresaCodigoCliente }} (actual)</option>
+                    </select>
+                    <small>Este código organiza el reporte; no modifica la razón social ni el NIT de la factura.</small>
                   </label>
                   <div class="service-note-fields-row">
                     <label class="service-note-field">
-                      <span>Importe indicado en la nota (Bs)</span>
-                      <input v-model.trim="notaFacturaForm.importe" type="number" min="0" step="0.01" placeholder="0,00" required />
+                      <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Número de multa' : 'Número de nota' }}</span>
+                      <input v-model.trim="notaFacturaForm.numeroDocumento" type="text" maxlength="80" required />
                     </label>
                     <label class="service-note-field">
-                      <span>Fecha de la nota</span>
-                      <input v-model="notaFacturaForm.fechaNota" type="date" required />
+                      <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Fecha de multa' : 'Fecha de la nota' }}</span>
+                      <input v-model="notaFacturaForm.fechaDocumento" type="date" required />
                     </label>
                   </div>
-                  <div v-if="notaImporteComparacion" :class="['service-note-comparison', notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch']">
+                  <label class="service-note-field">
+                    <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Documento de respaldo de la multa' : 'Documento de respaldo de la nota' }} (PDF o Word)</span>
+                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" required @change="handleNotaFacturaFile" />
+                    <small v-if="notaFacturaForm.archivo">{{ notaFacturaForm.archivo.name }}</small>
+                    <small>Si ya existe un documento del tipo elegido, se reemplaza ese documento; nota y multa se guardan por separado.</small>
+                  </label>
+                  <div class="service-note-fields-row">
+                    <label class="service-note-field">
+                      <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Importe de la multa (Bs)' : 'Importe indicado en la nota (Bs)' }}</span>
+                      <input v-model.trim="notaFacturaForm.importe" type="number" min="0" step="0.01" placeholder="0,00" required />
+                    </label>
+                  </div>
+                  <div v-if="notaFacturaForm.tipoDocumento === 'multa'" class="service-note-comparison">
+                    El importe de la multa se registra por separado y no se compara con el total de la factura.
+                  </div>
+                  <div v-else-if="notaImporteComparacion" :class="['service-note-comparison', notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch']">
                     <strong>{{ notaImporteComparacion.coincide ? 'El importe coincide' : 'El importe no coincide' }}</strong>
                     <span>Factura: {{ formatCurrency(notaFacturaModal.totalFactura) }} · Nota: {{ formatCurrency(notaImporteComparacion.importe) }}</span>
                     <span v-if="!notaImporteComparacion.coincide">{{ notaDiferenciaTexto(notaImporteComparacion.diferencia) }}</span>
                   </div>
                   <div class="service-note-modal-actions">
                     <button type="button" class="service-btn service-btn-secondary" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cancelar</button>
-                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivo || !notaFacturaForm.fechaNota || notaFacturaForm.importe === ''">
-                      <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : 'Guardar nota' }}
+                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivo || !notaFacturaForm.fechaDocumento || !notaFacturaForm.numeroDocumento || notaFacturaForm.importe === ''">
+                      <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : (notaFacturaForm.tipoDocumento === 'multa' ? 'Guardar multa' : 'Guardar nota') }}
                     </button>
                   </div>
                 </form>
@@ -299,6 +353,7 @@
 <script>
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { contratoUnidadesCliente } from '~/utils/contratoUnidadesCliente';
 
 export default {
   data() {
@@ -317,10 +372,14 @@ export default {
       activeClient: null,
       detailLoading: false,
       notaFacturaModal: null,
+      unidadClienteOpciones: contratoUnidadesCliente,
       notaFacturaForm: {
         archivo: null,
+        tipoDocumento: 'nota',
+        numeroDocumento: '',
         importe: '',
-        fechaNota: ''
+        fechaDocumento: '',
+        empresaCodigoCliente: ''
       },
       noteUploadingVentaId: null,
       report: {
@@ -353,7 +412,8 @@ export default {
           ...(Array.isArray(item?.nits) ? item.nits : []),
           item?.razonSocial,
           item?.servicioMuestra,
-          ...(Array.isArray(item?.servicios) ? item.servicios : [])
+          ...(Array.isArray(item?.servicios) ? item.servicios : []),
+          ...(Array.isArray(item?.subgrupos) ? item.subgrupos.flatMap((subgrupo) => [subgrupo?.empresaCodigoCliente, subgrupo?.nit]) : [])
         ]
           .map((value) => this.normalizeText(value))
           .join(' ');
@@ -381,11 +441,13 @@ export default {
             nit: row?.nit || '',
             codigoOrden: row?.codigoOrden || '',
             codigoSeguimiento: row?.codigoSeguimiento || '',
+            empresaCodigoCliente: row?.empresaCodigoCliente || '',
             totalFactura: row?.totalFactura !== undefined && row?.totalFactura !== null
               ? Number(row.totalFactura)
               : Number(row?.totalLinea || 0),
             fecha: row?.fecha || '',
             notaFactura: row?.notaFactura || null,
+            multaFactura: row?.multaFactura || null,
             detalles: [],
             servicios: []
           });
@@ -397,14 +459,36 @@ export default {
         if (descripcion && !invoice.detalles.includes(descripcion)) invoice.detalles.push(descripcion);
         if (servicio && !invoice.servicios.includes(servicio)) invoice.servicios.push(servicio);
         if (!invoice.notaFactura && row?.notaFactura) invoice.notaFactura = row.notaFactura;
+        if (!invoice.multaFactura && row?.multaFactura) invoice.multaFactura = row.multaFactura;
+        if (!invoice.empresaCodigoCliente && row?.empresaCodigoCliente) invoice.empresaCodigoCliente = row.empresaCodigoCliente;
       });
 
       return Array.from(invoices.values());
     },
+    unidadClienteOpcionesModal() {
+      const codigoActual = String(this.notaFacturaModal?.empresaCodigoCliente || '').trim().toUpperCase();
+      const grupoActual = this.unidadClienteOpciones.find((grupo) =>
+        grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === codigoActual)
+      );
+      if (grupoActual) return [grupoActual];
+
+      const razonSocial = this.normalizeText(this.notaFacturaModal?.razonSocial || this.activeClient?.razonSocial || '');
+      if (!razonSocial) return this.unidadClienteOpciones;
+
+      const gruposCoincidentes = this.unidadClienteOpciones.filter((grupo) => {
+        const aliases = Array.isArray(grupo.aliases) ? grupo.aliases : [grupo.grupo];
+        return aliases.some((alias) => {
+          const normalizedAlias = this.normalizeText(alias);
+          return normalizedAlias && razonSocial.includes(normalizedAlias);
+        });
+      });
+
+      return gruposCoincidentes.length ? gruposCoincidentes : this.unidadClienteOpciones;
+    },
     notaImporteComparacion() {
       const invoice = this.notaFacturaModal;
       const amount = Number(this.notaFacturaForm.importe);
-      if (!invoice || this.notaFacturaForm.importe === '' || !Number.isFinite(amount)) {
+      if (this.notaFacturaForm.tipoDocumento !== 'nota' || !invoice || this.notaFacturaForm.importe === '' || !Number.isFinite(amount)) {
         return null;
       }
 
@@ -425,6 +509,21 @@ export default {
         .toLowerCase()
         .replace(/\s+/g, ' ')
         .trim();
+    },
+    unidadClienteExiste(codigo) {
+      const value = String(codigo || '').trim().toUpperCase();
+      return this.unidadClienteOpciones.some((grupo) => grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === value));
+    },
+    unidadClienteLabel(codigo) {
+      const value = String(codigo || '').trim().toUpperCase();
+      if (!value) return 'Unidad no identificada';
+
+      for (const grupo of this.unidadClienteOpciones) {
+        const unidad = grupo.unidades.find((item) => item.codigo.toUpperCase() === value);
+        if (unidad) return `${grupo.grupo} · ${unidad.nombre}`;
+      }
+
+      return codigo;
     },
     formatCurrency(value) {
       return new Intl.NumberFormat('es-BO', {
@@ -493,6 +592,18 @@ export default {
       if (nota?.coincide) return 'Coincide';
       const diferencia = Number(nota?.diferencia || 0);
       return `Diferencia ${this.formatCurrency(Math.abs(diferencia))}`;
+    },
+    notaFacturaExtension(nota) {
+      const name = String(nota?.nombre || nota?.path || nota?.url || '').toLowerCase();
+      const extension = name.split('.').pop();
+      return ['pdf', 'doc', 'docx'].includes(extension) ? extension : 'pdf';
+    },
+    notaFacturaFormato(nota) {
+      const extension = this.notaFacturaExtension(nota);
+      return extension === 'pdf' ? 'PDF' : 'Word';
+    },
+    notaFacturaIcon(nota) {
+      return this.notaFacturaFormato(nota) === 'Word' ? 'fas fa-file-word' : 'fas fa-file-pdf';
     },
     notaDiferenciaTexto(diferencia) {
       const amount = this.formatCurrency(Math.abs(Number(diferencia || 0)));
@@ -970,7 +1081,7 @@ export default {
     clearSearch() {
       this.searchTerm = '';
     },
-    async openClientModal(item, nit = '') {
+    async openClientModal(item, nit = '', empresaCodigoCliente = null) {
       if (!item) {
         this.activeClient = null;
         return;
@@ -979,6 +1090,7 @@ export default {
       this.activeClient = {
         ...(item || {}),
         ...(nit ? { nit, nits: nit === 'SIN NIT' ? [] : [nit] } : {}),
+        ...(empresaCodigoCliente !== null ? { empresaCodigoCliente } : {}),
         rows: []
       };
       this.detailLoading = true;
@@ -987,6 +1099,9 @@ export default {
         const params = new URLSearchParams();
         if (nit) {
           params.append('nit', String(nit));
+        }
+        if (empresaCodigoCliente !== null) {
+          params.append('empresaCodigoCliente', String(empresaCodigoCliente));
         }
         if (item?.razonSocial) {
           params.append('razonSocial', String(item.razonSocial));
@@ -1008,17 +1123,20 @@ export default {
     },
     openNotaFacturaModal(invoice) {
       if (!Number(invoice?.ventaId || 0)) {
-        this.$toast?.error?.('Esta factura no tiene una venta vinculada para guardar la nota.');
+        this.$toast?.error?.('Esta factura no tiene una venta vinculada para adjuntar el documento.');
         return;
       }
 
       this.notaFacturaModal = invoice;
       this.notaFacturaForm = {
         archivo: null,
+        tipoDocumento: 'nota',
+        numeroDocumento: invoice?.notaFactura?.numero || '',
         importe: invoice?.notaFactura?.importe !== undefined && invoice?.notaFactura?.importe !== null
           ? String(invoice.notaFactura.importe)
           : '',
-        fechaNota: invoice?.notaFactura?.fecha || this.localDateInputValue()
+        fechaDocumento: invoice?.notaFactura?.fecha || this.localDateInputValue(),
+        empresaCodigoCliente: invoice?.empresaCodigoCliente || ''
       };
     },
     handleNotaFacturaFile(event) {
@@ -1028,17 +1146,17 @@ export default {
         return;
       }
 
-      const isPdf = file.type === 'application/pdf' || String(file.name || '').toLowerCase().endsWith('.pdf');
-      if (!isPdf) {
+      const extension = String(file.name || '').toLowerCase().split('.').pop();
+      if (!['pdf', 'doc', 'docx'].includes(extension)) {
         this.notaFacturaForm.archivo = null;
         event.target.value = '';
-        this.$toast?.error?.('La nota debe adjuntarse en formato PDF.');
+        this.$toast?.error?.('El documento debe adjuntarse en formato PDF, DOC o DOCX.');
         return;
       }
       if (Number(file.size || 0) > 20 * 1024 * 1024) {
         this.notaFacturaForm.archivo = null;
         event.target.value = '';
-        this.$toast?.error?.('El PDF no puede superar los 20 MB.');
+        this.$toast?.error?.('El documento no puede superar los 20 MB.');
         return;
       }
 
@@ -1047,7 +1165,19 @@ export default {
     closeNotaFacturaModal() {
       if (this.noteUploadingVentaId !== null) return;
       this.notaFacturaModal = null;
-      this.notaFacturaForm = { archivo: null, importe: '', fechaNota: '' };
+      this.notaFacturaForm = { archivo: null, tipoDocumento: 'nota', numeroDocumento: '', importe: '', fechaDocumento: '', empresaCodigoCliente: '' };
+    },
+    syncTipoDocumentoFields() {
+      const invoice = this.notaFacturaModal;
+      const documento = this.notaFacturaForm.tipoDocumento === 'multa'
+        ? invoice?.multaFactura
+        : invoice?.notaFactura;
+      this.notaFacturaForm.numeroDocumento = documento?.numero || '';
+      this.notaFacturaForm.importe = documento?.importe !== undefined && documento?.importe !== null
+        ? String(documento.importe)
+        : '';
+      this.notaFacturaForm.fechaDocumento = documento?.fecha || this.localDateInputValue();
+      this.notaFacturaForm.archivo = null;
     },
     async uploadNotaFactura() {
       const ventaId = Number(this.notaFacturaModal?.ventaId || 0);
@@ -1056,27 +1186,25 @@ export default {
 
       const formData = new FormData();
       formData.append('archivo', archivo);
+      formData.append('tipoDocumento', String(this.notaFacturaForm.tipoDocumento));
+      formData.append('numeroDocumento', String(this.notaFacturaForm.numeroDocumento));
       formData.append('importe', String(this.notaFacturaForm.importe));
-      formData.append('fechaNota', String(this.notaFacturaForm.fechaNota));
+      formData.append('fechaDocumento', String(this.notaFacturaForm.fechaDocumento));
+      formData.append('empresaCodigoCliente', String(this.notaFacturaForm.empresaCodigoCliente || ''));
       this.noteUploadingVentaId = ventaId;
 
       try {
         const response = await this.$admin.$post(`ventas/${ventaId}/nota-factura`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' }
         });
-        const notaFactura = response?.notaFactura || null;
-        const rows = Array.isArray(this.activeClient?.rows) ? this.activeClient.rows : [];
-        this.activeClient = {
-          ...this.activeClient,
-          rows: rows.map((row) => Number(row?.ventaId || 0) === ventaId
-            ? { ...row, notaFactura }
-            : row)
-        };
+        const tipoDocumento = this.notaFacturaForm.tipoDocumento;
         this.notaFacturaModal = null;
-        this.notaFacturaForm = { archivo: null, importe: '', fechaNota: '' };
-        this.$toast?.success?.(response?.message || 'La nota de pago se guardó correctamente.');
+        this.activeClient = null;
+        this.notaFacturaForm = { archivo: null, tipoDocumento: 'nota', numeroDocumento: '', importe: '', fechaDocumento: '', empresaCodigoCliente: '' };
+        this.$toast?.success?.(response?.message || (tipoDocumento === 'multa' ? 'La multa se guardó correctamente.' : 'La nota de pago se guardó correctamente.'));
+        this.loadReport();
       } catch (error) {
-        this.$toast?.error?.(error?.response?.data?.message || 'No se pudo guardar la nota de pago.');
+        this.$toast?.error?.(error?.response?.data?.message || 'No se pudo guardar el documento.');
       } finally {
         this.noteUploadingVentaId = null;
       }
@@ -1476,7 +1604,8 @@ export default {
   font-weight: 700;
 }
 
-.service-note-field input {
+.service-note-field input,
+.service-note-field select {
   width: 100%;
   min-height: 44px;
   border: 1px solid #d5e0f1;
