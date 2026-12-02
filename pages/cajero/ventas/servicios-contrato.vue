@@ -52,11 +52,11 @@
             <template v-else>
               <div class="service-summary-grid">
                 <article class="service-summary-card">
-                  <span>Clientes</span>
+                  <span>Empresas</span>
                   <strong>{{ summary.cantidadClientes }}</strong>
                 </article>
                 <article class="service-summary-card">
-                  <span>Ventas</span>
+                  <span>Facturas</span>
                   <strong>{{ summary.cantidadVentas }}</strong>
                 </article>
                 <article class="service-summary-card">
@@ -90,22 +90,23 @@
                   <table class="service-table">
                     <thead>
                       <tr>
-                        <th>NIT / Raz&oacute;n social</th>
+                        <th>Empresa / NIT</th>
                         <th>Servicios</th>
                         <th>Total</th>
                         <th>Cantidad</th>
-                        <th>Ventas</th>
+                        <th>Facturas</th>
                         <th>Detalles</th>
                         <th>&Uacute;ltima venta</th>
                         <th>Acciones</th>
                       </tr>
                     </thead>
                     <tbody>
-                      <tr v-for="item in filteredClients" :key="`${item.nit}-${item.razonSocial}`">
+                      <template v-for="item in filteredClients">
+                      <tr :key="`empresa-${companyKey(item)}`">
                         <td>
-                          <button type="button" class="service-name-cell service-name-button" @click="openClientModal(item)">
-                            <strong>{{ item.razonSocial || 'Sin raz&oacute;n social' }}</strong>
-                            <small>NIT: {{ item.nit || 'Sin NIT' }}</small>
+                          <button type="button" class="service-name-cell service-name-button" @click="toggleCompany(item)">
+                            <strong><span class="company-toggle">{{ isCompanyExpanded(item) ? '−' : '+' }}</span>{{ item.razonSocial || 'Sin raz&oacute;n social' }}</strong>
+                            <small>{{ (item.subgrupos || []).length }} subgrupo(s) &middot; {{ item.cantidadVentas }} factura(s)</small>
                           </button>
                         </td>
                         <td>
@@ -116,7 +117,10 @@
                         <td>{{ item.cantidadVentas }}</td>
                         <td>{{ item.cantidadDetalles }}</td>
                         <td>{{ formatDateTime(item.ultimaFecha) }}</td>
-                        <td>
+                        <td class="service-company-actions">
+                          <button type="button" class="service-btn service-btn-secondary service-btn-inline" @click="openClientModal(item)">
+                            <i class="fas fa-eye"></i><span>Facturas</span>
+                          </button>
                           <button
                             type="button"
                             class="service-btn service-btn-secondary service-btn-inline"
@@ -128,6 +132,44 @@
                           </button>
                         </td>
                       </tr>
+                      <tr v-if="isCompanyExpanded(item)" :key="`subgrupos-${companyKey(item)}`" class="service-subgroups-row">
+                        <td colspan="8">
+                          <div class="service-subgroups-wrap">
+                            <div class="service-subgroups-title">Subgrupos por NIT</div>
+                            <table class="service-subgroups-table">
+                              <thead>
+                                <tr>
+                                  <th>NIT</th>
+                                  <th>Servicios</th>
+                                  <th>Total</th>
+                                  <th>Cantidad</th>
+                                  <th>Facturas</th>
+                                  <th>Detalles</th>
+                                  <th>&Uacute;ltima factura</th>
+                                  <th>Acci&oacute;n</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                <tr v-for="subgrupo in item.subgrupos || []" :key="`${companyKey(item)}-${subgrupo.nit}`">
+                                  <td><strong>{{ subgrupo.nit }}</strong></td>
+                                  <td>{{ subgrupo.servicioMuestra || '-' }}</td>
+                                  <td class="service-amount">{{ formatCurrency(subgrupo.totalMonto) }}</td>
+                                  <td>{{ formatNumber(subgrupo.totalCantidad) }}</td>
+                                  <td>{{ subgrupo.cantidadVentas }}</td>
+                                  <td>{{ subgrupo.cantidadDetalles }}</td>
+                                  <td>{{ formatDateTime(subgrupo.ultimaFecha) }}</td>
+                                  <td>
+                                    <button type="button" class="service-btn service-btn-secondary service-btn-inline" @click="openClientModal(item, subgrupo.nit)">
+                                      Ver facturas
+                                    </button>
+                                  </td>
+                                </tr>
+                              </tbody>
+                            </table>
+                          </div>
+                        </td>
+                      </tr>
+                      </template>
                     </tbody>
                   </table>
                 </div>
@@ -138,7 +180,7 @@
                   <div class="service-table-head">
                     <div>
                       <h3>{{ activeClient.razonSocial || 'Sin raz&oacute;n social' }}</h3>
-                      <p>NIT: {{ activeClient.nit || 'Sin NIT' }} &middot; {{ activeClient.cantidadDetalles }} detalle(s) de contrato.</p>
+                      <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ activeClient.cantidadVentas }} factura(s) de contrato.</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary" @click="closeClientModal">
                       Cerrar
@@ -150,34 +192,101 @@
                       <thead>
                         <tr>
                           <th>N&uacute;mero factura</th>
-                          <th>Servicio</th>
-                          <th>Descripci&oacute;n</th>
-                          <th>Orden</th>
-                          <th>Seguimiento</th>
-                          <th>Total</th>
-                          <th>Fecha</th>
+                          <th>NIT</th>
+                          <th>Detalle</th>
+                          <th>Total factura</th>
+                          <th>Importe de nota</th>
+                          <th>Comparaci&oacute;n</th>
+                          <th>Fecha de nota</th>
+                          <th>Documento</th>
+                          <th>Acci&oacute;n</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr v-if="detailLoading">
-                          <td colspan="7">Cargando detalle del cliente...</td>
+                          <td colspan="9">Cargando detalle del cliente...</td>
                         </tr>
-                        <tr v-else-if="!(activeClient.rows || []).length">
-                          <td colspan="7">No hay detalles de contrato para este cliente con los filtros actuales.</td>
+                        <tr v-else-if="!activeInvoices.length">
+                          <td colspan="9">No hay facturas de contrato para este cliente con los filtros actuales.</td>
                         </tr>
-                        <tr v-for="(row, index) in activeClient.rows" :key="`${row.numeroFactura || 'sin-factura'}-${row.codigoSeguimiento || index}`">
-                          <td>{{ row.numeroFactura || '-' }}</td>
-                          <td>{{ row.servicio || '-' }}</td>
-                          <td>{{ row.descripcion || '-' }}</td>
-                          <td>{{ row.codigoOrden || '-' }}</td>
-                          <td>{{ row.codigoSeguimiento || '-' }}</td>
-                          <td class="service-amount">{{ formatCurrency(row.totalLinea) }}</td>
-                          <td>{{ formatDateTime(row.fecha) }}</td>
+                        <tr v-for="invoice in activeInvoices" :key="`nota-${invoice.ventaId || invoice.numeroFactura}`">
+                          <td>
+                            <strong>{{ invoice.numeroFactura || 'Sin n&uacute;mero' }}</strong>
+                            <small class="service-invoice-reference">{{ invoice.codigoOrden || invoice.codigoSeguimiento || '' }}</small>
+                          </td>
+                          <td>{{ invoice.nit || '-' }}</td>
+                          <td class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') || '-' }}</td>
+                          <td class="service-amount">{{ formatCurrency(invoice.totalFactura) }}</td>
+                          <td>{{ invoice.notaFactura ? formatCurrency(invoice.notaFactura.importe) : '-' }}</td>
+                          <td>
+                            <span v-if="!invoice.notaFactura" class="service-note-status service-note-status-empty">Sin nota</span>
+                            <span v-else :class="['service-note-status', invoice.notaFactura.coincide ? 'service-note-status-match' : 'service-note-status-mismatch']">
+                              {{ notaFacturaEstado(invoice.notaFactura) }}
+                            </span>
+                          </td>
+                          <td>{{ formatNoteDate(invoice.notaFactura && invoice.notaFactura.fecha) }}</td>
+                          <td>
+                            <a v-if="invoice.notaFactura && invoice.notaFactura.url" class="service-note-link" :href="invoice.notaFactura.url" target="_blank" rel="noopener">
+                              <i class="fas fa-file-pdf"></i> Ver PDF
+                            </a>
+                            <span v-else>-</span>
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              class="service-btn service-btn-secondary service-btn-inline"
+                              :disabled="!invoice.ventaId || noteUploadingVentaId === invoice.ventaId"
+                              :title="invoice.ventaId ? '' : 'Esta factura no tiene una venta vinculada para adjuntar la nota.'"
+                              @click="openNotaFacturaModal(invoice)"
+                            >
+                              <i class="fas fa-upload"></i>
+                              {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : (invoice.notaFactura ? 'Reemplazar nota' : 'Subir nota') }}
+                            </button>
+                          </td>
                         </tr>
                       </tbody>
                     </table>
                   </div>
                 </div>
+              </div>
+
+              <div v-if="notaFacturaModal" class="service-modal-backdrop service-note-backdrop" @click.self="closeNotaFacturaModal">
+                <form class="service-modal-card service-note-modal-card" @submit.prevent="uploadNotaFactura">
+                  <div class="service-table-head">
+                    <div>
+                      <h3>{{ notaFacturaModal.notaFactura ? 'Reemplazar nota de pago' : 'Subir nota de pago' }}</h3>
+                      <p>Factura {{ notaFacturaModal.numeroFactura || 'sin n&uacute;mero' }} · Total facturado {{ formatCurrency(notaFacturaModal.totalFactura) }}</p>
+                    </div>
+                    <button type="button" class="service-btn service-btn-secondary service-btn-inline" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cerrar</button>
+                  </div>
+
+                  <label class="service-note-field">
+                    <span>Documento de la nota (PDF)</span>
+                    <input type="file" accept="application/pdf,.pdf" required @change="handleNotaFacturaFile" />
+                    <small v-if="notaFacturaForm.archivo">{{ notaFacturaForm.archivo.name }}</small>
+                  </label>
+                  <div class="service-note-fields-row">
+                    <label class="service-note-field">
+                      <span>Importe indicado en la nota (Bs)</span>
+                      <input v-model.trim="notaFacturaForm.importe" type="number" min="0" step="0.01" placeholder="0,00" required />
+                    </label>
+                    <label class="service-note-field">
+                      <span>Fecha de la nota</span>
+                      <input v-model="notaFacturaForm.fechaNota" type="date" required />
+                    </label>
+                  </div>
+                  <div v-if="notaImporteComparacion" :class="['service-note-comparison', notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch']">
+                    <strong>{{ notaImporteComparacion.coincide ? 'El importe coincide' : 'El importe no coincide' }}</strong>
+                    <span>Factura: {{ formatCurrency(notaFacturaModal.totalFactura) }} · Nota: {{ formatCurrency(notaImporteComparacion.importe) }}</span>
+                    <span v-if="!notaImporteComparacion.coincide">{{ notaDiferenciaTexto(notaImporteComparacion.diferencia) }}</span>
+                  </div>
+                  <div class="service-note-modal-actions">
+                    <button type="button" class="service-btn service-btn-secondary" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cancelar</button>
+                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivo || !notaFacturaForm.fechaNota || notaFacturaForm.importe === ''">
+                      <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : 'Guardar nota' }}
+                    </button>
+                  </div>
+                </form>
               </div>
             </template>
           </section>
@@ -199,6 +308,7 @@ export default {
       modulo: 'Kardex',
       page: 'Servicios contrato',
       searchTerm: '',
+      expandedCompanies: {},
       filters: {
         limite: 200
       },
@@ -206,6 +316,13 @@ export default {
       pdfAssetCache: {},
       activeClient: null,
       detailLoading: false,
+      notaFacturaModal: null,
+      notaFacturaForm: {
+        archivo: null,
+        importe: '',
+        fechaNota: ''
+      },
+      noteUploadingVentaId: null,
       report: {
         resumen: {
           cantidadClientes: 0,
@@ -233,6 +350,7 @@ export default {
       return rows.filter((item) => {
         const haystack = [
           item?.nit,
+          ...(Array.isArray(item?.nits) ? item.nits : []),
           item?.razonSocial,
           item?.servicioMuestra,
           ...(Array.isArray(item?.servicios) ? item.servicios : [])
@@ -245,6 +363,57 @@ export default {
     },
     pdfClients() {
       return this.filteredClients;
+    },
+    activeInvoices() {
+      const sourceRows = Array.isArray(this.activeClient?.rows) ? this.activeClient.rows : [];
+      const invoices = new Map();
+
+      sourceRows.forEach((row, index) => {
+        const ventaId = Number(row?.ventaId || 0);
+        const invoiceNumber = String(row?.numeroFactura || '').trim();
+        const fallbackKey = `${invoiceNumber || 'sin-factura'}|${row?.codigoOrden || row?.codigoSeguimiento || index}`;
+        const key = ventaId > 0 ? `venta-${ventaId}` : `factura-${fallbackKey}`;
+
+        if (!invoices.has(key)) {
+          invoices.set(key, {
+            ventaId,
+            numeroFactura: invoiceNumber,
+            nit: row?.nit || '',
+            codigoOrden: row?.codigoOrden || '',
+            codigoSeguimiento: row?.codigoSeguimiento || '',
+            totalFactura: row?.totalFactura !== undefined && row?.totalFactura !== null
+              ? Number(row.totalFactura)
+              : Number(row?.totalLinea || 0),
+            fecha: row?.fecha || '',
+            notaFactura: row?.notaFactura || null,
+            detalles: [],
+            servicios: []
+          });
+        }
+
+        const invoice = invoices.get(key);
+        const descripcion = String(row?.descripcion || '').trim();
+        const servicio = String(row?.servicio || '').trim();
+        if (descripcion && !invoice.detalles.includes(descripcion)) invoice.detalles.push(descripcion);
+        if (servicio && !invoice.servicios.includes(servicio)) invoice.servicios.push(servicio);
+        if (!invoice.notaFactura && row?.notaFactura) invoice.notaFactura = row.notaFactura;
+      });
+
+      return Array.from(invoices.values());
+    },
+    notaImporteComparacion() {
+      const invoice = this.notaFacturaModal;
+      const amount = Number(this.notaFacturaForm.importe);
+      if (!invoice || this.notaFacturaForm.importe === '' || !Number.isFinite(amount)) {
+        return null;
+      }
+
+      const diferencia = Math.round((amount - Number(invoice.totalFactura || 0)) * 100) / 100;
+      return {
+        importe: amount,
+        diferencia,
+        coincide: Math.abs(diferencia) <= 0.01
+      };
     }
   },
   mounted() {
@@ -270,6 +439,27 @@ export default {
         maximumFractionDigits: 2
       }).format(Number(value || 0));
     },
+    formatClientNit(item) {
+      const nits = Array.isArray(item?.nits)
+        ? [...new Set(item.nits.map((value) => String(value || '').trim()).filter(Boolean))]
+        : [];
+
+      if (nits.length > 1) {
+        return `Varios (${nits.length})`;
+      }
+
+      return nits[0] || (item?.nit && item.nit !== 'VARIOS' ? item.nit : 'Sin NIT');
+    },
+    companyKey(item) {
+      return this.normalizeText(item?.razonSocial) || `nit-${this.normalizeText(item?.nit)}`;
+    },
+    isCompanyExpanded(item) {
+      return Boolean(this.expandedCompanies[this.companyKey(item)]);
+    },
+    toggleCompany(item) {
+      const key = this.companyKey(item);
+      this.$set(this.expandedCompanies, key, !this.expandedCompanies[key]);
+    },
     formatDateTime(value) {
       if (!value) {
         return '-';
@@ -288,6 +478,34 @@ export default {
         hour: '2-digit',
         minute: '2-digit'
       }).format(date);
+    },
+    formatNoteDate(value) {
+      const match = String(value || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!match) return '-';
+
+      return new Intl.DateTimeFormat('es-BO', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      }).format(new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    },
+    notaFacturaEstado(nota) {
+      if (nota?.coincide) return 'Coincide';
+      const diferencia = Number(nota?.diferencia || 0);
+      return `Diferencia ${this.formatCurrency(Math.abs(diferencia))}`;
+    },
+    notaDiferenciaTexto(diferencia) {
+      const amount = this.formatCurrency(Math.abs(Number(diferencia || 0)));
+      return Number(diferencia) > 0
+        ? `La nota supera el total de la factura por ${amount}.`
+        : `La nota está por debajo del total de la factura por ${amount}.`;
+    },
+    localDateInputValue() {
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      return `${year}-${month}-${day}`;
     },
     async loadImageDataUrl(src) {
       if (!src) {
@@ -388,6 +606,7 @@ export default {
       let selectedClients = !term ? pdfRows : pdfRows.filter((item) => {
         const haystack = [
           item?.nit,
+            ...(Array.isArray(item?.nits) ? item.nits : []),
           item?.razonSocial,
           item?.servicioMuestra,
           ...(Array.isArray(item?.servicios) ? item.servicios : [])
@@ -399,12 +618,19 @@ export default {
       });
 
       if (targetItem) {
-        const targetNit = String(targetItem?.nit || '').trim();
         const targetRazonSocial = String(targetItem?.razonSocial || '').trim();
-        selectedClients = selectedClients.filter((item) => (
-          String(item?.nit || '').trim() === targetNit
-          && String(item?.razonSocial || '').trim() === targetRazonSocial
-        ));
+        const targetRazonNormalizada = this.normalizeText(targetRazonSocial);
+        if (targetRazonNormalizada) {
+          selectedClients = selectedClients.filter((item) => (
+            this.normalizeText(item?.razonSocial) === targetRazonNormalizada
+          ));
+        } else {
+          const targetNits = Array.isArray(targetItem?.nits) ? targetItem.nits : [targetItem?.nit];
+          selectedClients = selectedClients.filter((item) => (
+            (Array.isArray(item?.nits) ? item.nits : [item?.nit])
+              .some((nit) => targetNits.includes(nit))
+          ));
+        }
       }
 
       return selectedClients;
@@ -566,7 +792,7 @@ export default {
           startY: doc.lastAutoTable.finalY + 1.5,
           head: [[
             'Empresa',
-            'NIT',
+            'NIT(s)',
             'Facturas',
             'Total'
           ]],
@@ -578,7 +804,7 @@ export default {
 
             return [
               item?.razonSocial || 'Sin razon social',
-              item?.nit || '-',
+              this.formatClientNit(item),
               new Set(facturas).size,
               this.formatCurrency(item?.totalMonto || 0)
             ];
@@ -622,7 +848,7 @@ export default {
 
           autoTable(doc, {
             startY: sectionStartY,
-            body: [[`${item?.razonSocial || 'Sin razon social'} - NIT: ${item?.nit || '-'}`]],
+            body: [[`${item?.razonSocial || 'Sin razon social'} - NIT: ${this.formatClientNit(item)}`]],
             theme: 'grid',
             styles: {
               fontSize: 7.8,
@@ -744,7 +970,7 @@ export default {
     clearSearch() {
       this.searchTerm = '';
     },
-    async openClientModal(item) {
+    async openClientModal(item, nit = '') {
       if (!item) {
         this.activeClient = null;
         return;
@@ -752,14 +978,15 @@ export default {
 
       this.activeClient = {
         ...(item || {}),
+        ...(nit ? { nit, nits: nit === 'SIN NIT' ? [] : [nit] } : {}),
         rows: []
       };
       this.detailLoading = true;
 
       try {
         const params = new URLSearchParams();
-        if (item?.nit) {
-          params.append('nit', String(item.nit));
+        if (nit) {
+          params.append('nit', String(nit));
         }
         if (item?.razonSocial) {
           params.append('razonSocial', String(item.razonSocial));
@@ -779,9 +1006,85 @@ export default {
         this.detailLoading = false;
       }
     },
+    openNotaFacturaModal(invoice) {
+      if (!Number(invoice?.ventaId || 0)) {
+        this.$toast?.error?.('Esta factura no tiene una venta vinculada para guardar la nota.');
+        return;
+      }
+
+      this.notaFacturaModal = invoice;
+      this.notaFacturaForm = {
+        archivo: null,
+        importe: invoice?.notaFactura?.importe !== undefined && invoice?.notaFactura?.importe !== null
+          ? String(invoice.notaFactura.importe)
+          : '',
+        fechaNota: invoice?.notaFactura?.fecha || this.localDateInputValue()
+      };
+    },
+    handleNotaFacturaFile(event) {
+      const file = event?.target?.files?.[0] || null;
+      if (!file) {
+        this.notaFacturaForm.archivo = null;
+        return;
+      }
+
+      const isPdf = file.type === 'application/pdf' || String(file.name || '').toLowerCase().endsWith('.pdf');
+      if (!isPdf) {
+        this.notaFacturaForm.archivo = null;
+        event.target.value = '';
+        this.$toast?.error?.('La nota debe adjuntarse en formato PDF.');
+        return;
+      }
+      if (Number(file.size || 0) > 20 * 1024 * 1024) {
+        this.notaFacturaForm.archivo = null;
+        event.target.value = '';
+        this.$toast?.error?.('El PDF no puede superar los 20 MB.');
+        return;
+      }
+
+      this.notaFacturaForm.archivo = file;
+    },
+    closeNotaFacturaModal() {
+      if (this.noteUploadingVentaId !== null) return;
+      this.notaFacturaModal = null;
+      this.notaFacturaForm = { archivo: null, importe: '', fechaNota: '' };
+    },
+    async uploadNotaFactura() {
+      const ventaId = Number(this.notaFacturaModal?.ventaId || 0);
+      const archivo = this.notaFacturaForm.archivo;
+      if (!ventaId || !archivo || this.noteUploadingVentaId !== null) return;
+
+      const formData = new FormData();
+      formData.append('archivo', archivo);
+      formData.append('importe', String(this.notaFacturaForm.importe));
+      formData.append('fechaNota', String(this.notaFacturaForm.fechaNota));
+      this.noteUploadingVentaId = ventaId;
+
+      try {
+        const response = await this.$admin.$post(`ventas/${ventaId}/nota-factura`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' }
+        });
+        const notaFactura = response?.notaFactura || null;
+        const rows = Array.isArray(this.activeClient?.rows) ? this.activeClient.rows : [];
+        this.activeClient = {
+          ...this.activeClient,
+          rows: rows.map((row) => Number(row?.ventaId || 0) === ventaId
+            ? { ...row, notaFactura }
+            : row)
+        };
+        this.notaFacturaModal = null;
+        this.notaFacturaForm = { archivo: null, importe: '', fechaNota: '' };
+        this.$toast?.success?.(response?.message || 'La nota de pago se guardó correctamente.');
+      } catch (error) {
+        this.$toast?.error?.(error?.response?.data?.message || 'No se pudo guardar la nota de pago.');
+      } finally {
+        this.noteUploadingVentaId = null;
+      }
+    },
     closeClientModal() {
       this.activeClient = null;
       this.detailLoading = false;
+      this.closeNotaFacturaModal();
     },
     async loadReport() {
       this.load = true;
@@ -909,6 +1212,11 @@ export default {
   color: #315094;
 }
 
+.service-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .service-btn-inline {
   min-height: 38px;
   padding: 0 0.8rem;
@@ -1025,6 +1333,73 @@ export default {
   color: #7a88a2;
 }
 
+.service-company-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.35rem;
+  min-width: 145px;
+}
+
+.service-company-actions .service-btn + .service-btn {
+  margin-top: 0;
+}
+
+.company-toggle {
+  display: inline-flex;
+  width: 1.3rem;
+  height: 1.3rem;
+  align-items: center;
+  justify-content: center;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+  background: #e8f4f4;
+  color: #007f87;
+  font-weight: 900;
+}
+
+.service-subgroups-row > td {
+  padding: 0.8rem 1rem 1rem;
+  background: #f7fafc;
+}
+
+.service-subgroups-wrap {
+  overflow: auto;
+  padding: 0.8rem;
+  border: 1px solid #dce7f2;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.service-subgroups-title {
+  margin-bottom: 0.55rem;
+  color: #526582;
+  font-size: 0.74rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.service-subgroups-table {
+  width: 100%;
+  min-width: 850px;
+  border-collapse: collapse;
+}
+
+.service-subgroups-table th,
+.service-subgroups-table td {
+  padding: 0.7rem 0.55rem;
+  border-bottom: 1px solid #edf1f6;
+  text-align: left;
+  color: #2c426d;
+}
+
+.service-subgroups-table th {
+  color: #7a88a2;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
 .service-name-cell {
   display: flex;
   flex-direction: column;
@@ -1082,6 +1457,122 @@ export default {
   box-shadow: 0 32px 60px rgba(14, 31, 60, 0.2);
 }
 
+.service-note-backdrop {
+  z-index: 2010;
+}
+
+.service-note-modal-card {
+  width: min(640px, 100%);
+  padding: 1.2rem;
+}
+
+.service-note-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  margin-top: 0.8rem;
+  color: #445978;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.service-note-field input {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid #d5e0f1;
+  border-radius: 12px;
+  padding: 0.65rem 0.8rem;
+  color: #203b69;
+  background: #fff;
+}
+
+.service-note-field small {
+  color: #7182a0;
+  font-weight: 500;
+}
+
+.service-note-fields-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.8rem;
+}
+
+.service-note-comparison {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  font-size: 0.86rem;
+}
+
+.service-note-comparison.is-match {
+  color: #087647;
+  background: #ecf9f1;
+  border: 1px solid #c8efd8;
+}
+
+.service-note-comparison.is-mismatch {
+  color: #9c4b00;
+  background: #fff6e8;
+  border: 1px solid #f7ddb0;
+}
+
+.service-note-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.32rem 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.service-note-status-empty {
+  color: #66758b;
+  background: #f0f3f7;
+}
+
+.service-note-status-match {
+  color: #087647;
+  background: #e4f8ec;
+}
+
+.service-note-status-mismatch {
+  color: #a55000;
+  background: #fff1d6;
+}
+
+.service-note-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: #315094;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.service-invoice-reference {
+  display: block;
+  margin-top: 0.2rem;
+  color: #7182a0;
+  font-size: 0.72rem;
+}
+
+.service-invoice-detail {
+  min-width: 200px;
+  max-width: 360px;
+  line-height: 1.45;
+}
+
+.service-note-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 1.1rem;
+}
+
 @media (max-width: 1100px) {
   .service-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1103,6 +1594,19 @@ export default {
 
   .service-modal-backdrop {
     padding: 0.7rem;
+  }
+
+  .service-note-fields-row {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .service-note-modal-actions {
+    flex-direction: column-reverse;
+  }
+
+  .service-note-modal-actions .service-btn {
+    justify-content: center;
   }
 }
 </style>
