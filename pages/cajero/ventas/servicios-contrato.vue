@@ -135,12 +135,12 @@
                       <tr v-if="isCompanyExpanded(item)" :key="`subgrupos-${companyKey(item)}`" class="service-subgroups-row">
                         <td colspan="8">
                           <div class="service-subgroups-wrap">
-                            <div class="service-subgroups-title">Desglose por NIT y unidad del cliente</div>
+                            <div class="service-subgroups-title">Desglose por NIT{{ grupoClienteTieneFactor(item) ? ' y unidad del cliente' : '' }}</div>
                             <table class="service-subgroups-table">
                               <thead>
                                 <tr>
                                   <th>NIT</th>
-                                  <th>Unidad / oficina</th>
+                                  <th v-if="grupoClienteTieneFactor(item)">Unidad / oficina</th>
                                   <th>Servicios</th>
                                   <th>Total</th>
                                   <th>Cantidad</th>
@@ -153,9 +153,9 @@
                               <tbody>
                                 <tr v-for="subgrupo in item.subgrupos || []" :key="`${companyKey(item)}-${subgrupo.nit}-${subgrupo.empresaCodigoCliente || 'SIN-UNIDAD'}`">
                                   <td><strong>{{ subgrupo.nit }}</strong></td>
-                                  <td>
-                                    <strong>{{ unidadClienteLabel(subgrupo.empresaCodigoCliente) }}</strong>
-                                    <small>{{ subgrupo.empresaCodigoCliente || 'Código sin asignar' }}</small>
+                                  <td v-if="grupoClienteTieneFactor(item)">
+                                    <strong>{{ subgrupo.empresaCodigoCliente ? unidadClienteLabel(subgrupo.empresaCodigoCliente) : 'Sin unidad asignada' }}</strong>
+                                    <small v-if="subgrupo.empresaCodigoCliente">{{ subgrupo.empresaCodigoCliente }}</small>
                                   </td>
                                   <td>{{ subgrupo.servicioMuestra || '-' }}</td>
                                   <td class="service-amount">{{ formatCurrency(subgrupo.totalMonto) }}</td>
@@ -198,7 +198,7 @@
                         <tr>
                           <th>N&uacute;mero factura</th>
                           <th>NIT</th>
-                          <th>Unidad / oficina</th>
+                          <th v-if="activeClientTieneFactor">Unidad / oficina</th>
                           <th>Detalle</th>
                           <th>Total factura</th>
                           <th>Número de nota</th>
@@ -214,10 +214,10 @@
                       </thead>
                       <tbody>
                         <tr v-if="detailLoading">
-                          <td colspan="14">Cargando detalle del cliente...</td>
+                          <td :colspan="activeClientTieneFactor ? 14 : 13">Cargando detalle del cliente...</td>
                         </tr>
                         <tr v-else-if="!activeInvoices.length">
-                          <td colspan="14">No hay facturas de contrato para este cliente con los filtros actuales.</td>
+                          <td :colspan="activeClientTieneFactor ? 14 : 13">No hay facturas de contrato para este cliente con los filtros actuales.</td>
                         </tr>
                         <tr v-for="invoice in activeInvoices" :key="`nota-${invoice.ventaId || invoice.numeroFactura}`">
                           <td>
@@ -225,7 +225,7 @@
                             <small class="service-invoice-reference">{{ invoice.codigoOrden || invoice.codigoSeguimiento || '' }}</small>
                           </td>
                           <td>{{ invoice.nit || '-' }}</td>
-                          <td>{{ unidadClienteLabel(invoice.empresaCodigoCliente) }}</td>
+                          <td v-if="activeClientTieneFactor">{{ invoice.empresaCodigoCliente ? unidadClienteLabel(invoice.empresaCodigoCliente) : 'Sin unidad asignada' }}</td>
                           <td class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') || '-' }}</td>
                           <td class="service-amount">{{ formatCurrency(invoice.totalFactura) }}</td>
                           <td>{{ invoice.notaFactura ? (invoice.notaFactura.numero || '-') : '-' }}</td>
@@ -266,7 +266,7 @@
                               @click="openNotaFacturaModal(invoice)"
                             >
                               <i class="fas fa-upload"></i>
-                              {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : 'Cargar nota / multa' }}
+                              {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : 'Cargar nota' }}
                             </button>
                           </td>
                         </tr>
@@ -280,64 +280,88 @@
                 <form class="service-modal-card service-note-modal-card" @submit.prevent="uploadNotaFactura">
                   <div class="service-table-head">
                     <div>
-                      <h3>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Cargar multa' : 'Cargar nota de pago' }}</h3>
+                      <h3>Cargar nota de pago</h3>
                       <p>Factura {{ notaFacturaModal.numeroFactura || 'sin n&uacute;mero' }} · Total facturado {{ formatCurrency(notaFacturaModal.totalFactura) }}</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary service-btn-inline" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cerrar</button>
                   </div>
 
-                  <label class="service-note-field">
-                    <span>Tipo de documento</span>
-                    <select v-model="notaFacturaForm.tipoDocumento" required @change="syncTipoDocumentoFields">
-                      <option value="nota">Nota de pago</option>
-                      <option value="multa">Multa</option>
-                    </select>
-                  </label>
-                  <label class="service-note-field">
+                  <label v-if="unidadClienteOpcionesModal.length" class="service-note-field">
                     <span>Factor de agrupación / unidad del cliente</span>
                     <select v-model="notaFacturaForm.empresaCodigoCliente">
                       <option value="">Sin unidad asignada</option>
                       <optgroup v-for="grupo in unidadClienteOpcionesModal" :key="grupo.grupo" :label="grupo.grupo">
                         <option v-for="unidad in grupo.unidades" :key="unidad.codigo" :value="unidad.codigo">{{ unidad.nombre }} · {{ unidad.codigo }}</option>
                       </optgroup>
-                      <option v-if="notaFacturaModal.empresaCodigoCliente && !unidadClienteExiste(notaFacturaModal.empresaCodigoCliente)" :value="notaFacturaModal.empresaCodigoCliente">{{ notaFacturaModal.empresaCodigoCliente }} (actual)</option>
                     </select>
                     <small>Este código organiza el reporte; no modifica la razón social ni el NIT de la factura.</small>
                   </label>
                   <div class="service-note-fields-row">
                     <label class="service-note-field">
-                      <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Número de multa' : 'Número de nota' }}</span>
-                      <input v-model.trim="notaFacturaForm.numeroDocumento" type="text" maxlength="80" required />
+                      <span>Número de nota</span>
+                      <input v-model.trim="notaFacturaForm.numeroNota" type="text" maxlength="80" required />
                     </label>
                     <label class="service-note-field">
-                      <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Fecha de multa' : 'Fecha de la nota' }}</span>
-                      <input v-model="notaFacturaForm.fechaDocumento" type="date" required />
+                      <span>Fecha de la nota</span>
+                      <input v-model="notaFacturaForm.fechaNota" type="date" required />
                     </label>
                   </div>
                   <label class="service-note-field">
-                    <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Documento de respaldo de la multa' : 'Documento de respaldo de la nota' }} (PDF o Word)</span>
-                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" required @change="handleNotaFacturaFile" />
-                    <small v-if="notaFacturaForm.archivo">{{ notaFacturaForm.archivo.name }}</small>
-                    <small>Si ya existe un documento del tipo elegido, se reemplaza ese documento; nota y multa se guardan por separado.</small>
+                    <span>Documento de respaldo de la nota (PDF o Word)</span>
+                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" required @change="handleNotaFacturaFile($event, 'archivoNota')" />
+                    <small v-if="notaFacturaForm.archivoNota">{{ notaFacturaForm.archivoNota.name }}</small>
                   </label>
                   <div class="service-note-fields-row">
                     <label class="service-note-field">
-                      <span>{{ notaFacturaForm.tipoDocumento === 'multa' ? 'Importe de la multa (Bs)' : 'Importe indicado en la nota (Bs)' }}</span>
-                      <input v-model.trim="notaFacturaForm.importe" type="number" min="0" step="0.01" placeholder="0,00" required />
+                      <span>Importe indicado en la nota (Bs)</span>
+                      <input v-model.trim="notaFacturaForm.importeNota" type="number" min="0" step="0.01" placeholder="0,00" required />
                     </label>
                   </div>
-                  <div v-if="notaFacturaForm.tipoDocumento === 'multa'" class="service-note-comparison">
-                    El importe de la multa se registra por separado y no se compara con el total de la factura.
-                  </div>
-                  <div v-else-if="notaImporteComparacion" :class="['service-note-comparison', notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch']">
+                  <div v-if="notaImporteComparacion" :class="['service-note-comparison', notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch']">
                     <strong>{{ notaImporteComparacion.coincide ? 'El importe coincide' : 'El importe no coincide' }}</strong>
                     <span>Factura: {{ formatCurrency(notaFacturaModal.totalFactura) }} · Nota: {{ formatCurrency(notaImporteComparacion.importe) }}</span>
                     <span v-if="!notaImporteComparacion.coincide">{{ notaDiferenciaTexto(notaImporteComparacion.diferencia) }}</span>
                   </div>
+                  <div class="service-note-optional-block">
+                    <label class="service-note-checkbox">
+                      <input v-model="notaFacturaForm.tieneMulta" type="checkbox" />
+                      <span>Esta nota incluye una multa</span>
+                    </label>
+                    <small v-if="!notaFacturaForm.tieneMulta && notaFacturaModal.multaFactura" class="service-note-optional-hint">
+                      Al guardar sin multa, se quitarán los datos de multa registrados actualmente.
+                    </small>
+                    <template v-if="notaFacturaForm.tieneMulta">
+                      <div class="service-note-fields-row">
+                        <label class="service-note-field">
+                          <span>Número de multa</span>
+                          <input v-model.trim="notaFacturaForm.numeroMulta" type="text" maxlength="80" required />
+                        </label>
+                        <label class="service-note-field">
+                          <span>Fecha de multa</span>
+                          <input v-model="notaFacturaForm.fechaMulta" type="date" required />
+                        </label>
+                      </div>
+                      <div class="service-note-fields-row">
+                        <label class="service-note-field">
+                          <span>Importe de la multa (Bs)</span>
+                          <input v-model.trim="notaFacturaForm.importeMulta" type="number" min="0" step="0.01" placeholder="0,00" required />
+                        </label>
+                        <label class="service-note-field">
+                          <span>Respaldo adicional de la multa (opcional)</span>
+                          <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" @change="handleNotaFacturaFile($event, 'archivoMulta')" />
+                          <small v-if="notaFacturaForm.archivoMulta">{{ notaFacturaForm.archivoMulta.name }}</small>
+                          <small v-else-if="notaFacturaModal.multaFactura && notaFacturaModal.multaFactura.url">Se conservar&aacute; el respaldo ya cargado si no seleccionas otro.</small>
+                        </label>
+                      </div>
+                      <div class="service-note-comparison">
+                        La multa queda asociada a esta nota y se registra aparte del importe de la factura.
+                      </div>
+                    </template>
+                  </div>
                   <div class="service-note-modal-actions">
                     <button type="button" class="service-btn service-btn-secondary" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cancelar</button>
-                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivo || !notaFacturaForm.fechaDocumento || !notaFacturaForm.numeroDocumento || notaFacturaForm.importe === ''">
-                      <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : (notaFacturaForm.tipoDocumento === 'multa' ? 'Guardar multa' : 'Guardar nota') }}
+                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivoNota || !notaFacturaForm.fechaNota || !notaFacturaForm.numeroNota || notaFacturaForm.importeNota === '' || (notaFacturaForm.tieneMulta && (!notaFacturaForm.fechaMulta || !notaFacturaForm.numeroMulta || notaFacturaForm.importeMulta === ''))">
+                      <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : 'Guardar nota' }}
                     </button>
                   </div>
                 </form>
@@ -374,11 +398,15 @@ export default {
       notaFacturaModal: null,
       unidadClienteOpciones: contratoUnidadesCliente,
       notaFacturaForm: {
-        archivo: null,
-        tipoDocumento: 'nota',
-        numeroDocumento: '',
-        importe: '',
-        fechaDocumento: '',
+        archivoNota: null,
+        archivoMulta: null,
+        numeroNota: '',
+        importeNota: '',
+        fechaNota: '',
+        tieneMulta: false,
+        numeroMulta: '',
+        importeMulta: '',
+        fechaMulta: '',
         empresaCodigoCliente: ''
       },
       noteUploadingVentaId: null,
@@ -466,29 +494,18 @@ export default {
       return Array.from(invoices.values());
     },
     unidadClienteOpcionesModal() {
-      const codigoActual = String(this.notaFacturaModal?.empresaCodigoCliente || '').trim().toUpperCase();
-      const grupoActual = this.unidadClienteOpciones.find((grupo) =>
-        grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === codigoActual)
+      return this.unidadClienteGrupos(
+        this.notaFacturaModal?.razonSocial || this.activeClient?.razonSocial || '',
+        this.notaFacturaModal?.empresaCodigoCliente || ''
       );
-      if (grupoActual) return [grupoActual];
-
-      const razonSocial = this.normalizeText(this.notaFacturaModal?.razonSocial || this.activeClient?.razonSocial || '');
-      if (!razonSocial) return this.unidadClienteOpciones;
-
-      const gruposCoincidentes = this.unidadClienteOpciones.filter((grupo) => {
-        const aliases = Array.isArray(grupo.aliases) ? grupo.aliases : [grupo.grupo];
-        return aliases.some((alias) => {
-          const normalizedAlias = this.normalizeText(alias);
-          return normalizedAlias && razonSocial.includes(normalizedAlias);
-        });
-      });
-
-      return gruposCoincidentes.length ? gruposCoincidentes : this.unidadClienteOpciones;
+    },
+    activeClientTieneFactor() {
+      return this.clienteTieneFactor(this.activeClient?.razonSocial || '', this.activeClient?.empresaCodigoCliente || '');
     },
     notaImporteComparacion() {
       const invoice = this.notaFacturaModal;
-      const amount = Number(this.notaFacturaForm.importe);
-      if (this.notaFacturaForm.tipoDocumento !== 'nota' || !invoice || this.notaFacturaForm.importe === '' || !Number.isFinite(amount)) {
+      const amount = Number(this.notaFacturaForm.importeNota);
+      if (!invoice || this.notaFacturaForm.importeNota === '' || !Number.isFinite(amount)) {
         return null;
       }
 
@@ -509,6 +526,48 @@ export default {
         .toLowerCase()
         .replace(/\s+/g, ' ')
         .trim();
+    },
+    unidadClienteGrupos(razonSocial, codigo = '') {
+      const codigoActual = String(codigo || '').trim().toUpperCase();
+      const razonNormalizada = this.normalizeText(razonSocial);
+      const coincidencias = razonNormalizada
+        ? this.unidadClienteOpciones.filter((grupo) => {
+          const aliases = Array.isArray(grupo.aliases) ? grupo.aliases : [grupo.grupo];
+          return aliases.some((alias) => {
+            const aliasNormalizado = this.normalizeText(alias);
+            if (!aliasNormalizado) return false;
+            if (aliasNormalizado.length <= 3) return razonNormalizada.split(' ').includes(aliasNormalizado);
+            return razonNormalizada.includes(aliasNormalizado);
+          });
+        }).map((grupo) => ({ ...grupo, unidades: [...grupo.unidades] }))
+        : [];
+
+      if (!coincidencias.length) return [];
+
+      if (codigoActual) {
+        const codigoEnCliente = coincidencias.some((grupo) =>
+          grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === codigoActual)
+        );
+        const codigoConfiguradoEnOtroGrupo = this.unidadClienteOpciones.some((grupo) =>
+          !coincidencias.some((coincidencia) => coincidencia.grupo === grupo.grupo)
+          && grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === codigoActual)
+        );
+        if (!codigoEnCliente && !codigoConfiguradoEnOtroGrupo) {
+          coincidencias[0].unidades = [
+            ...coincidencias[0].unidades,
+            { codigo: String(codigo).trim(), nombre: 'Unidad actual' }
+          ];
+        }
+      }
+
+      return coincidencias;
+    },
+    clienteTieneFactor(razonSocial, codigo = '') {
+      return this.unidadClienteGrupos(razonSocial, codigo).length > 0;
+    },
+    grupoClienteTieneFactor(item) {
+      const codigo = (item?.subgrupos || []).find((subgrupo) => subgrupo?.empresaCodigoCliente)?.empresaCodigoCliente || '';
+      return this.clienteTieneFactor(item?.razonSocial || '', codigo);
     },
     unidadClienteExiste(codigo) {
       const value = String(codigo || '').trim().toUpperCase();
@@ -1090,7 +1149,7 @@ export default {
       this.activeClient = {
         ...(item || {}),
         ...(nit ? { nit, nits: nit === 'SIN NIT' ? [] : [nit] } : {}),
-        ...(empresaCodigoCliente !== null ? { empresaCodigoCliente } : {}),
+        ...(empresaCodigoCliente !== null ? { empresaCodigoCliente: empresaCodigoCliente === '__SIN_UNIDAD__' ? '' : empresaCodigoCliente } : {}),
         rows: []
       };
       this.detailLoading = true;
@@ -1128,80 +1187,112 @@ export default {
       }
 
       this.notaFacturaModal = invoice;
+      const codigoCliente = String(invoice?.empresaCodigoCliente || '').trim();
+      const gruposFactor = this.unidadClienteGrupos(
+        invoice?.razonSocial || this.activeClient?.razonSocial || '',
+        codigoCliente
+      );
+      const codigoValidoParaCliente = gruposFactor.some((grupo) =>
+        grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === codigoCliente.toUpperCase())
+      );
       this.notaFacturaForm = {
-        archivo: null,
-        tipoDocumento: 'nota',
-        numeroDocumento: invoice?.notaFactura?.numero || '',
-        importe: invoice?.notaFactura?.importe !== undefined && invoice?.notaFactura?.importe !== null
+        archivoNota: null,
+        archivoMulta: null,
+        numeroNota: invoice?.notaFactura?.numero || '',
+        importeNota: invoice?.notaFactura?.importe !== undefined && invoice?.notaFactura?.importe !== null
           ? String(invoice.notaFactura.importe)
           : '',
-        fechaDocumento: invoice?.notaFactura?.fecha || this.localDateInputValue(),
-        empresaCodigoCliente: invoice?.empresaCodigoCliente || ''
+        fechaNota: invoice?.notaFactura?.fecha || this.localDateInputValue(),
+        tieneMulta: Boolean(invoice?.multaFactura),
+        numeroMulta: invoice?.multaFactura?.numero || '',
+        importeMulta: invoice?.multaFactura?.importe !== undefined && invoice?.multaFactura?.importe !== null
+          ? String(invoice.multaFactura.importe)
+          : '',
+        fechaMulta: invoice?.multaFactura?.fecha || this.localDateInputValue(),
+        empresaCodigoCliente: codigoValidoParaCliente ? codigoCliente : ''
       };
     },
-    handleNotaFacturaFile(event) {
+    handleNotaFacturaFile(event, field = 'archivoNota') {
       const file = event?.target?.files?.[0] || null;
       if (!file) {
-        this.notaFacturaForm.archivo = null;
+        this.notaFacturaForm[field] = null;
         return;
       }
 
       const extension = String(file.name || '').toLowerCase().split('.').pop();
       if (!['pdf', 'doc', 'docx'].includes(extension)) {
-        this.notaFacturaForm.archivo = null;
+        this.notaFacturaForm[field] = null;
         event.target.value = '';
-        this.$toast?.error?.('El documento debe adjuntarse en formato PDF, DOC o DOCX.');
+        this.$toast?.error?.('La nota o su respaldo de multa debe adjuntarse en formato PDF, DOC o DOCX.');
         return;
       }
       if (Number(file.size || 0) > 20 * 1024 * 1024) {
-        this.notaFacturaForm.archivo = null;
+        this.notaFacturaForm[field] = null;
         event.target.value = '';
         this.$toast?.error?.('El documento no puede superar los 20 MB.');
         return;
       }
 
-      this.notaFacturaForm.archivo = file;
+      this.notaFacturaForm[field] = file;
     },
     closeNotaFacturaModal() {
       if (this.noteUploadingVentaId !== null) return;
       this.notaFacturaModal = null;
-      this.notaFacturaForm = { archivo: null, tipoDocumento: 'nota', numeroDocumento: '', importe: '', fechaDocumento: '', empresaCodigoCliente: '' };
-    },
-    syncTipoDocumentoFields() {
-      const invoice = this.notaFacturaModal;
-      const documento = this.notaFacturaForm.tipoDocumento === 'multa'
-        ? invoice?.multaFactura
-        : invoice?.notaFactura;
-      this.notaFacturaForm.numeroDocumento = documento?.numero || '';
-      this.notaFacturaForm.importe = documento?.importe !== undefined && documento?.importe !== null
-        ? String(documento.importe)
-        : '';
-      this.notaFacturaForm.fechaDocumento = documento?.fecha || this.localDateInputValue();
-      this.notaFacturaForm.archivo = null;
+      this.notaFacturaForm = {
+        archivoNota: null,
+        archivoMulta: null,
+        numeroNota: '',
+        importeNota: '',
+        fechaNota: '',
+        tieneMulta: false,
+        numeroMulta: '',
+        importeMulta: '',
+        fechaMulta: '',
+        empresaCodigoCliente: ''
+      };
     },
     async uploadNotaFactura() {
       const ventaId = Number(this.notaFacturaModal?.ventaId || 0);
-      const archivo = this.notaFacturaForm.archivo;
-      if (!ventaId || !archivo || this.noteUploadingVentaId !== null) return;
+      const archivoNota = this.notaFacturaForm.archivoNota;
+      if (!ventaId || !archivoNota || this.noteUploadingVentaId !== null) return;
+      if (this.notaFacturaForm.tieneMulta && (!this.notaFacturaForm.numeroMulta || !this.notaFacturaForm.fechaMulta || this.notaFacturaForm.importeMulta === '')) return;
 
       const formData = new FormData();
-      formData.append('archivo', archivo);
-      formData.append('tipoDocumento', String(this.notaFacturaForm.tipoDocumento));
-      formData.append('numeroDocumento', String(this.notaFacturaForm.numeroDocumento));
-      formData.append('importe', String(this.notaFacturaForm.importe));
-      formData.append('fechaDocumento', String(this.notaFacturaForm.fechaDocumento));
-      formData.append('empresaCodigoCliente', String(this.notaFacturaForm.empresaCodigoCliente || ''));
+      formData.append('archivoNota', archivoNota);
+      formData.append('numeroNota', String(this.notaFacturaForm.numeroNota));
+      formData.append('importeNota', String(this.notaFacturaForm.importeNota));
+      formData.append('fechaNota', String(this.notaFacturaForm.fechaNota));
+      formData.append('tieneMulta', this.notaFacturaForm.tieneMulta ? '1' : '0');
+      if (this.unidadClienteOpcionesModal.length) {
+        formData.append('empresaCodigoCliente', String(this.notaFacturaForm.empresaCodigoCliente || ''));
+      }
+      if (this.notaFacturaForm.tieneMulta) {
+        formData.append('numeroMulta', String(this.notaFacturaForm.numeroMulta));
+        formData.append('importeMulta', String(this.notaFacturaForm.importeMulta));
+        formData.append('fechaMulta', String(this.notaFacturaForm.fechaMulta));
+        if (this.notaFacturaForm.archivoMulta) formData.append('archivoMulta', this.notaFacturaForm.archivoMulta);
+      }
       this.noteUploadingVentaId = ventaId;
 
       try {
         const response = await this.$admin.$post(`ventas/${ventaId}/nota-factura`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' }
         });
-        const tipoDocumento = this.notaFacturaForm.tipoDocumento;
         this.notaFacturaModal = null;
         this.activeClient = null;
-        this.notaFacturaForm = { archivo: null, tipoDocumento: 'nota', numeroDocumento: '', importe: '', fechaDocumento: '', empresaCodigoCliente: '' };
-        this.$toast?.success?.(response?.message || (tipoDocumento === 'multa' ? 'La multa se guardó correctamente.' : 'La nota de pago se guardó correctamente.'));
+        this.notaFacturaForm = {
+          archivoNota: null,
+          archivoMulta: null,
+          numeroNota: '',
+          importeNota: '',
+          fechaNota: '',
+          tieneMulta: false,
+          numeroMulta: '',
+          importeMulta: '',
+          fechaMulta: '',
+          empresaCodigoCliente: ''
+        };
+        this.$toast?.success?.(response?.message || 'La nota de pago se guardó correctamente.');
         this.loadReport();
       } catch (error) {
         this.$toast?.error?.(error?.response?.data?.message || 'No se pudo guardar el documento.');
@@ -1618,6 +1709,38 @@ export default {
 .service-note-field small {
   color: #7182a0;
   font-weight: 500;
+}
+
+.service-note-optional-block {
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid #dce6f2;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
+.service-note-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  color: #203b69;
+  font-size: 0.9rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.service-note-checkbox input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #078188;
+}
+
+.service-note-optional-hint {
+  display: block;
+  margin-top: 0.5rem;
+  color: #9c4b00;
+  font-size: 0.78rem;
 }
 
 .service-note-fields-row {
