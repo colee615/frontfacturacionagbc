@@ -236,8 +236,13 @@
                           </td>
                           <td>{{ formatNoteDate(invoice.notaFactura && invoice.notaFactura.fecha) }}</td>
                           <td>
-                            <a v-if="invoice.notaFactura && invoice.notaFactura.url" class="service-note-link" :href="invoice.notaFactura.url" target="_blank" rel="noopener">
-                              <i :class="notaFacturaIcon(invoice.notaFactura)"></i> Ver {{ notaFacturaFormato(invoice.notaFactura) }}
+                            <div v-if="invoice.notaFactura && invoice.notaFactura.documentos && invoice.notaFactura.documentos.length" class="service-note-documents">
+                              <a v-for="(documento, documentoIndex) in invoice.notaFactura.documentos" :key="`${documento.path || documento.nombre}-${documentoIndex}`" class="service-note-link" :href="documento.url" target="_blank" rel="noopener">
+                                <i :class="notaFacturaIcon(documento)"></i> {{ documento.nombre || `Documento ${documentoIndex + 1}` }}
+                              </a>
+                            </div>
+                            <a v-else-if="invoice.notaFactura && invoice.notaFactura.url" class="service-note-link" :href="invoice.notaFactura.url" target="_blank" rel="noopener">
+                              <i :class="notaFacturaIcon(invoice.notaFactura)"></i> {{ invoice.notaFactura.nombre || `Ver ${notaFacturaFormato(invoice.notaFactura)}` }}
                             </a>
                             <span v-else>-</span>
                           </td>
@@ -292,10 +297,17 @@
                     </label>
                   </div>
                   <label class="service-note-field">
-                    <span>Documento de respaldo de la nota (PDF o Word)</span>
-                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" required @change="handleNotaFacturaFile($event)" />
-                    <small v-if="notaFacturaForm.archivoNota">{{ notaFacturaForm.archivoNota.name }}</small>
+                    <span>Documentos de respaldo (PDF o Word; puedes elegir varios)</span>
+                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" multiple required @change="handleNotaFacturaFiles($event)" />
+                    <small v-if="notaFacturaForm.archivosNota.length">{{ notaFacturaForm.archivosNota.length }} documento(s) nuevo(s): {{ notaFacturaArchivosSeleccionados }}</small>
                   </label>
+                  <div v-if="notaFacturaModal.notaFactura && notaFacturaModal.notaFactura.documentos && notaFacturaModal.notaFactura.documentos.length" class="service-note-current-documents">
+                    <strong>Documentos ya cargados</strong>
+                    <a v-for="(documento, documentoIndex) in notaFacturaModal.notaFactura.documentos" :key="`${documento.path || documento.nombre}-${documentoIndex}`" :href="documento.url" target="_blank" rel="noopener">
+                      <i :class="notaFacturaIcon(documento)"></i> {{ documento.nombre || `Documento ${documentoIndex + 1}` }}
+                    </a>
+                    <small>Los documentos nuevos se agregarán a esta nota.</small>
+                  </div>
                   <div class="service-note-fields-row">
                     <label class="service-note-field">
                       <span>Importe indicado en la nota (Bs)</span>
@@ -315,7 +327,7 @@
                   </div>
                   <div class="service-note-modal-actions">
                     <button type="button" class="service-btn service-btn-secondary" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cancelar</button>
-                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivoNota || !notaFacturaForm.fechaNota || !notaFacturaForm.numeroNota || notaFacturaForm.importeNota === ''">
+                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivosNota.length || !notaFacturaForm.fechaNota || !notaFacturaForm.numeroNota || notaFacturaForm.importeNota === ''">
                       <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : 'Guardar nota' }}
                     </button>
                   </div>
@@ -353,7 +365,7 @@ export default {
       notaFacturaModal: null,
       unidadClienteOpciones: contratoUnidadesCliente,
       notaFacturaForm: {
-        archivoNota: null,
+        archivosNota: [],
         numeroNota: '',
         importeNota: '',
         fechaNota: '',
@@ -441,6 +453,9 @@ export default {
     },
     activeClientTieneFactor() {
       return this.clienteTieneFactor(this.activeClient?.razonSocial || '', this.activeClient?.empresaCodigoCliente || '');
+    },
+    notaFacturaArchivosSeleccionados() {
+      return this.notaFacturaForm.archivosNota.map((file) => file.name).join(', ');
     },
     notaImporteComparacion() {
       const invoice = this.notaFacturaModal;
@@ -1162,7 +1177,7 @@ export default {
         grupo.unidades.some((unidad) => unidad.codigo.toUpperCase() === codigoCliente.toUpperCase())
       );
       this.notaFacturaForm = {
-        archivoNota: null,
+        archivosNota: [],
         numeroNota: invoice?.notaFactura?.numero || '',
         importeNota: invoice?.notaFactura?.importe !== undefined && invoice?.notaFactura?.importe !== null
           ? String(invoice.notaFactura.importe)
@@ -1174,34 +1189,41 @@ export default {
         empresaCodigoCliente: codigoValidoParaCliente ? codigoCliente : ''
       };
     },
-    handleNotaFacturaFile(event) {
-      const file = event?.target?.files?.[0] || null;
-      if (!file) {
-        this.notaFacturaForm.archivoNota = null;
+    handleNotaFacturaFiles(event) {
+      const files = Array.from(event?.target?.files || []);
+      if (!files.length) {
+        this.notaFacturaForm.archivosNota = [];
         return;
       }
 
-      const extension = String(file.name || '').toLowerCase().split('.').pop();
-      if (!['pdf', 'doc', 'docx'].includes(extension)) {
-        this.notaFacturaForm.archivoNota = null;
+      if (files.length > 10) {
+        this.notaFacturaForm.archivosNota = [];
         event.target.value = '';
-        this.$toast?.error?.('La nota o su respaldo de multa debe adjuntarse en formato PDF, DOC o DOCX.');
-        return;
-      }
-      if (Number(file.size || 0) > 20 * 1024 * 1024) {
-        this.notaFacturaForm.archivoNota = null;
-        event.target.value = '';
-        this.$toast?.error?.('El documento no puede superar los 20 MB.');
+        this.$toast?.error?.('Puedes agregar hasta 10 documentos por carga.');
         return;
       }
 
-      this.notaFacturaForm.archivoNota = file;
+      const invalidFile = files.find((file) => {
+        const extension = String(file.name || '').toLowerCase().split('.').pop();
+        return !['pdf', 'doc', 'docx'].includes(extension) || Number(file.size || 0) > 20 * 1024 * 1024;
+      });
+      if (invalidFile) {
+        this.notaFacturaForm.archivosNota = [];
+        event.target.value = '';
+        const extension = String(invalidFile.name || '').toLowerCase().split('.').pop();
+        this.$toast?.error?.(!['pdf', 'doc', 'docx'].includes(extension)
+          ? 'Cada documento debe ser PDF, DOC o DOCX.'
+          : 'Cada documento no puede superar los 20 MB.');
+        return;
+      }
+
+      this.notaFacturaForm.archivosNota = files;
     },
     closeNotaFacturaModal() {
       if (this.noteUploadingVentaId !== null) return;
       this.notaFacturaModal = null;
       this.notaFacturaForm = {
-        archivoNota: null,
+        archivosNota: [],
         numeroNota: '',
         importeNota: '',
         fechaNota: '',
@@ -1211,11 +1233,11 @@ export default {
     },
     async uploadNotaFactura() {
       const ventaId = Number(this.notaFacturaModal?.ventaId || 0);
-      const archivoNota = this.notaFacturaForm.archivoNota;
-      if (!ventaId || !archivoNota || this.noteUploadingVentaId !== null) return;
+      const archivosNota = this.notaFacturaForm.archivosNota;
+      if (!ventaId || !archivosNota.length || this.noteUploadingVentaId !== null) return;
 
       const formData = new FormData();
-      formData.append('archivoNota', archivoNota);
+      archivosNota.forEach((archivo) => formData.append('archivoNotas[]', archivo));
       formData.append('numeroNota', String(this.notaFacturaForm.numeroNota));
       formData.append('importeNota', String(this.notaFacturaForm.importeNota));
       formData.append('fechaNota', String(this.notaFacturaForm.fechaNota));
@@ -1232,7 +1254,7 @@ export default {
         this.notaFacturaModal = null;
         this.activeClient = null;
         this.notaFacturaForm = {
-          archivoNota: null,
+          archivosNota: [],
           numeroNota: '',
           importeNota: '',
           fechaNota: '',
@@ -1750,6 +1772,25 @@ export default {
   color: #315094;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.service-note-documents,
+.service-note-current-documents {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.service-note-current-documents {
+  padding: 0.75rem;
+  border: 1px solid #dce5f1;
+  border-radius: 0.75rem;
+  background: #f7f9fc;
+}
+
+.service-note-current-documents small {
+  color: #7182a0;
 }
 
 .service-invoice-reference {
