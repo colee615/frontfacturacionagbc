@@ -107,6 +107,7 @@
                           <button type="button" class="service-name-cell service-name-button" @click="toggleCompany(item)">
                             <strong><span class="company-toggle">{{ isCompanyExpanded(item) ? '−' : '+' }}</span>{{ item.razonSocial || 'Sin raz&oacute;n social' }}</strong>
                             <small>{{ (item.subgrupos || []).length }} subgrupo(s) &middot; {{ item.cantidadVentas }} factura(s)</small>
+                            <small>{{ retentionLabel(item.retencionPorcentaje) }}</small>
                           </button>
                         </td>
                         <td>
@@ -192,6 +193,28 @@
                     </button>
                   </div>
 
+                  <section class="service-retention-panel">
+                    <div>
+                      <strong>Retención del cliente</strong>
+                      <small>Se aplica a todas sus facturas, NIT y unidades. Usa 0% si no corresponde.</small>
+                    </div>
+                    <label class="service-field service-retention-input">
+                      <span>Porcentaje</span>
+                      <input v-model.trim="retencionForm.porcentaje" type="number" min="0" max="100" step="0.01" placeholder="0" />
+                    </label>
+                    <button type="button" class="service-btn service-btn-secondary" :disabled="retencionSaving || retencionForm.porcentaje === ''" @click="guardarRetencionCliente">
+                      {{ retencionSaving ? 'Guardando...' : 'Guardar retención' }}
+                    </button>
+                  </section>
+
+                  <div class="service-collection-summary">
+                    <article><span>Total facturado</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalFactura) }}</strong></article>
+                    <article><span>Retención ({{ formatPercent(activeClient.retencionPorcentaje) }})</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeRetencion) }}</strong></article>
+                    <article><span>Multas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeMultas) }}</strong></article>
+                    <article><span>A cobrar sin retención</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalSinRetencion) }}</strong></article>
+                    <article class="service-collection-total"><span>A cobrar con retención</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalConRetencion) }}</strong></article>
+                  </div>
+
                   <div class="service-table-wrap">
                     <table class="service-table">
                       <thead>
@@ -201,21 +224,25 @@
                           <th v-if="activeClientTieneFactor">Unidad / oficina</th>
                           <th>Detalle</th>
                           <th>Total factura</th>
+                          <th>Retención</th>
+                          <th>Total sin retención</th>
+                          <th>Total con retención</th>
                           <th>Número de nota</th>
                           <th>Importe de nota</th>
                           <th>Comparaci&oacute;n</th>
                           <th>Fecha de nota</th>
                           <th>Documento nota</th>
                           <th>Multa (Bs)</th>
+                          <th>Estado cobro</th>
                           <th>Acci&oacute;n</th>
                         </tr>
                       </thead>
                       <tbody>
                         <tr v-if="detailLoading">
-                          <td :colspan="activeClientTieneFactor ? 12 : 11">Cargando detalle del cliente...</td>
+                          <td :colspan="activeClientTieneFactor ? 16 : 15">Cargando detalle del cliente...</td>
                         </tr>
                         <tr v-else-if="!activeInvoices.length">
-                          <td :colspan="activeClientTieneFactor ? 12 : 11">No hay facturas de contrato para este cliente con los filtros actuales.</td>
+                          <td :colspan="activeClientTieneFactor ? 16 : 15">No hay facturas de contrato para este cliente con los filtros actuales.</td>
                         </tr>
                         <tr v-for="invoice in activeInvoices" :key="`nota-${invoice.ventaId || invoice.numeroFactura}`">
                           <td>
@@ -226,12 +253,18 @@
                           <td v-if="activeClientTieneFactor">{{ invoice.empresaCodigoCliente ? unidadClienteLabel(invoice.empresaCodigoCliente) : 'Sin unidad asignada' }}</td>
                           <td class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') || '-' }}</td>
                           <td class="service-amount">{{ formatCurrency(invoice.totalFactura) }}</td>
+                          <td>
+                            <strong>{{ formatPercent(desgloseCobroFactura(invoice).retencionPorcentaje) }}</strong>
+                            <small>{{ formatCurrency(desgloseCobroFactura(invoice).importeRetencion) }}</small>
+                          </td>
+                          <td class="service-amount">{{ formatCurrency(desgloseCobroFactura(invoice).totalSinRetencion) }}</td>
+                          <td class="service-amount">{{ formatCurrency(desgloseCobroFactura(invoice).totalConRetencion) }}</td>
                           <td>{{ invoice.notaFactura ? (invoice.notaFactura.numero || '-') : '-' }}</td>
                           <td>{{ invoice.notaFactura ? formatCurrency(invoice.notaFactura.importe) : '-' }}</td>
                           <td>
                             <span v-if="!invoice.notaFactura" class="service-note-status service-note-status-empty">Sin nota</span>
-                            <span v-else :class="['service-note-status', invoice.notaFactura.coincide ? 'service-note-status-match' : 'service-note-status-mismatch']">
-                              {{ notaFacturaEstado(invoice.notaFactura) }}
+                            <span v-else :class="['service-note-status', comparacionNotaFactura(invoice).coincide ? 'service-note-status-match' : 'service-note-status-mismatch']">
+                              {{ comparacionNotaFactura(invoice).coincide ? 'Coincide' : notaDiferenciaTexto(comparacionNotaFactura(invoice).diferencia) }}
                             </span>
                           </td>
                           <td>{{ formatNoteDate(invoice.notaFactura && invoice.notaFactura.fecha) }}</td>
@@ -248,16 +281,39 @@
                           </td>
                           <td>{{ invoice.multaFactura && invoice.multaFactura.importe !== null && invoice.multaFactura.importe !== undefined ? formatCurrency(invoice.multaFactura.importe) : '-' }}</td>
                           <td>
-                            <button
-                              type="button"
-                              class="service-btn service-btn-secondary service-btn-inline"
-                              :disabled="!invoice.ventaId || noteUploadingVentaId === invoice.ventaId"
-                              :title="invoice.ventaId ? '' : 'Esta factura no tiene una venta vinculada para adjuntar el documento.'"
-                              @click="openNotaFacturaModal(invoice)"
-                            >
-                              <i class="fas fa-upload"></i>
-                              {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : 'Cargar nota' }}
-                            </button>
+                            <span :class="['service-note-status', invoice.contratoCobro && invoice.contratoCobro.estado === 'COBRADO' ? 'service-note-status-match' : 'service-note-status-empty']">
+                              {{ invoice.contratoCobro && invoice.contratoCobro.estado === 'COBRADO' ? 'COBRADO' : 'PENDIENTE' }}
+                            </span>
+                            <small v-if="invoice.contratoCobro && invoice.contratoCobro.cobradoAt">{{ formatDateTime(invoice.contratoCobro.cobradoAt) }}</small>
+                          </td>
+                          <td>
+                            <div class="service-invoice-actions">
+                              <button
+                                type="button"
+                                class="service-btn service-btn-secondary service-btn-inline"
+                                :disabled="!invoice.ventaId || noteUploadingVentaId === invoice.ventaId || (invoice.contratoCobro && invoice.contratoCobro.estado === 'COBRADO')"
+                                :title="invoice.contratoCobro && invoice.contratoCobro.estado === 'COBRADO' ? 'La factura ya está cobrada.' : ''"
+                                @click="openNotaFacturaModal(invoice)"
+                              >
+                                <i class="fas fa-upload"></i>
+                                {{ noteUploadingVentaId === invoice.ventaId ? 'Subiendo...' : 'Cargar nota' }}
+                              </button>
+                              <button
+                                v-if="invoice.contratoCobro && invoice.contratoCobro.estado === 'COBRADO'"
+                                type="button"
+                                class="service-btn service-btn-inline service-btn-paid"
+                                disabled
+                              >Cobrado</button>
+                              <button
+                                v-else
+                                type="button"
+                                class="service-btn service-btn-primary service-btn-inline"
+                                :disabled="!puedeCobrarConforme(invoice) || cobrandoConformeVentaId === invoice.ventaId"
+                                :title="cobrarConformeBloqueo(invoice)"
+                                @click="cobrarConforme(invoice)"
+                              >{{ cobrandoConformeVentaId === invoice.ventaId ? 'Confirmando...' : 'Cobrar conforme' }}</button>
+                              <small v-if="invoice.notaFactura && !comparacionNotaFactura(invoice).coincide" class="service-cobro-hint">La nota debe coincidir con el total con retención.</small>
+                            </div>
                           </td>
                         </tr>
                       </tbody>
@@ -298,8 +354,9 @@
                   </div>
                   <label class="service-note-field">
                     <span>Documentos de respaldo (PDF o Word; puedes elegir varios)</span>
-                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" multiple required @change="handleNotaFacturaFiles($event)" />
+                    <input type="file" accept="application/pdf,.pdf,application/msword,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.docx" multiple :required="!notaFacturaTieneDocumentos(notaFacturaModal)" @change="handleNotaFacturaFiles($event)" />
                     <small v-if="notaFacturaForm.archivosNota.length">{{ notaFacturaForm.archivosNota.length }} documento(s) nuevo(s): {{ notaFacturaArchivosSeleccionados }}</small>
+                    <small v-else-if="notaFacturaTieneDocumentos(notaFacturaModal)">Puedes conservar los documentos actuales o agregar otros.</small>
                   </label>
                   <div v-if="notaFacturaModal.notaFactura && notaFacturaModal.notaFactura.documentos && notaFacturaModal.notaFactura.documentos.length" class="service-note-current-documents">
                     <strong>Documentos ya cargados</strong>
@@ -314,10 +371,10 @@
                       <input v-model.trim="notaFacturaForm.importeNota" type="number" min="0" step="0.01" placeholder="0,00" required />
                     </label>
                   </div>
-                  <div v-if="notaImporteComparacion" :class="['service-note-comparison', notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch']">
-                    <strong>{{ notaImporteComparacion.coincide ? 'El importe coincide' : 'El importe no coincide' }}</strong>
-                    <span>Factura: {{ formatCurrency(notaFacturaModal.totalFactura) }} · Nota: {{ formatCurrency(notaImporteComparacion.importe) }}</span>
-                    <span v-if="!notaImporteComparacion.coincide">{{ notaDiferenciaTexto(notaImporteComparacion.diferencia) }}</span>
+                  <div class="service-note-comparison" :class="notaImporteComparacion && notaImporteComparacion.coincide ? 'is-match' : 'is-mismatch'">
+                    <strong>Con retención: {{ formatCurrency(notaCalculoCobro.totalConRetencion) }} · Sin retención: {{ formatCurrency(notaCalculoCobro.totalSinRetencion) }}</strong>
+                    <span>Factura {{ formatCurrency(notaCalculoCobro.totalFactura) }} − retención {{ formatCurrency(notaCalculoCobro.importeRetencion) }} − multa {{ formatCurrency(notaCalculoCobro.importeMulta) }}.</span>
+                    <span v-if="notaImporteComparacion">Nota: {{ formatCurrency(notaImporteComparacion.importe) }} · {{ notaImporteComparacion.coincide ? 'Coincide con el cobro esperado' : notaDiferenciaTexto(notaImporteComparacion.diferencia) }}</span>
                   </div>
                   <div class="service-note-fields-row">
                     <label class="service-note-field">
@@ -327,7 +384,8 @@
                   </div>
                   <div class="service-note-modal-actions">
                     <button type="button" class="service-btn service-btn-secondary" :disabled="noteUploadingVentaId !== null" @click="closeNotaFacturaModal">Cancelar</button>
-                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaForm.archivosNota.length || !notaFacturaForm.fechaNota || !notaFacturaForm.numeroNota || notaFacturaForm.importeNota === ''">
+                    <small v-if="notaGuardarBloqueo" class="service-save-block-reason">{{ notaGuardarBloqueo }}</small>
+                    <button type="submit" class="service-btn service-btn-primary" :disabled="noteUploadingVentaId !== null || !notaFacturaPuedeGuardarse">
                       <i class="fas fa-upload"></i>{{ noteUploadingVentaId !== null ? 'Subiendo...' : 'Guardar nota' }}
                     </button>
                   </div>
@@ -372,6 +430,9 @@ export default {
         importeMulta: '',
         empresaCodigoCliente: ''
       },
+      retencionForm: { porcentaje: '0' },
+      retencionSaving: false,
+      cobrandoConformeVentaId: null,
       noteUploadingVentaId: null,
       report: {
         resumen: {
@@ -428,6 +489,7 @@ export default {
             fecha: row?.fecha || '',
             notaFactura: row?.notaFactura || null,
             multaFactura: row?.multaFactura || null,
+            contratoCobro: row?.contratoCobro || { estado: 'PENDIENTE' },
             detalles: [],
             servicios: []
           });
@@ -440,6 +502,7 @@ export default {
         if (servicio && !invoice.servicios.includes(servicio)) invoice.servicios.push(servicio);
         if (!invoice.notaFactura && row?.notaFactura) invoice.notaFactura = row.notaFactura;
         if (!invoice.multaFactura && row?.multaFactura) invoice.multaFactura = row.multaFactura;
+        if ((!invoice.contratoCobro || !invoice.contratoCobro.estado) && row?.contratoCobro) invoice.contratoCobro = row.contratoCobro;
         if (!invoice.empresaCodigoCliente && row?.empresaCodigoCliente) invoice.empresaCodigoCliente = row.empresaCodigoCliente;
       });
 
@@ -457,6 +520,32 @@ export default {
     notaFacturaArchivosSeleccionados() {
       return this.notaFacturaForm.archivosNota.map((file) => file.name).join(', ');
     },
+    activeClientCollectionSummary() {
+      const summary = {
+        totalFactura: 0,
+        importeRetencion: 0,
+        importeMultas: 0,
+        totalSinRetencion: 0,
+        totalConRetencion: 0
+      };
+
+      this.activeInvoices.forEach((invoice) => {
+        const amounts = this.desgloseCobroFactura(invoice);
+        summary.totalFactura += amounts.totalFactura;
+        summary.importeRetencion += amounts.importeRetencion;
+        summary.importeMultas += amounts.importeMulta;
+        summary.totalSinRetencion += amounts.totalSinRetencion;
+        summary.totalConRetencion += amounts.totalConRetencion;
+      });
+
+      Object.keys(summary).forEach((key) => {
+        summary[key] = Math.round(summary[key] * 100) / 100;
+      });
+      return summary;
+    },
+    notaCalculoCobro() {
+      return this.desgloseCobroFactura(this.notaFacturaModal, this.notaFacturaForm.importeMulta);
+    },
     notaImporteComparacion() {
       const invoice = this.notaFacturaModal;
       const amount = Number(this.notaFacturaForm.importeNota);
@@ -464,12 +553,27 @@ export default {
         return null;
       }
 
-      const diferencia = Math.round((amount - Number(invoice.totalFactura || 0)) * 100) / 100;
+      const diferencia = Math.round((amount - this.notaCalculoCobro.totalConRetencion) * 100) / 100;
       return {
         importe: amount,
         diferencia,
         coincide: Math.abs(diferencia) <= 0.01
       };
+    },
+    notaGuardarBloqueo() {
+      const pendientes = [];
+      if (!Number(this.notaFacturaModal?.ventaId || 0)) pendientes.push('la factura no tiene una venta vinculada');
+      if (!this.notaFacturaForm.archivosNota.length && !this.notaFacturaTieneDocumentos(this.notaFacturaModal)) {
+        pendientes.push('selecciona al menos un documento');
+      }
+      if (!String(this.notaFacturaForm.numeroNota || '').trim()) pendientes.push('ingresa el número de nota');
+      if (!this.notaFacturaForm.fechaNota) pendientes.push('elige la fecha de la nota');
+      if (this.notaFacturaForm.importeNota === '' || this.notaFacturaForm.importeNota === null) pendientes.push('ingresa el importe indicado en la nota');
+      else if (!Number.isFinite(Number(this.notaFacturaForm.importeNota)) || Number(this.notaFacturaForm.importeNota) < 0) pendientes.push('ingresa un importe válido igual o mayor a cero');
+      return pendientes.length ? `Para guardar, ${pendientes.join(', ')}.` : '';
+    },
+    notaFacturaPuedeGuardarse() {
+      return !this.notaGuardarBloqueo;
     }
   },
   mounted() {
@@ -577,6 +681,81 @@ export default {
 
       return codigo;
     },
+    formatPercent(value) {
+      const percentage = Number(value || 0);
+      return `${new Intl.NumberFormat('es-BO', { maximumFractionDigits: 4 }).format(percentage)}%`;
+    },
+    retentionLabel(value) {
+      const percentage = Number(value || 0);
+      return percentage > 0 ? `Retención ${this.formatPercent(percentage)}` : 'Sin retención';
+    },
+    roundMoney(value) {
+      return Math.round((Number(value) + Number.EPSILON) * 100) / 100;
+    },
+    notaFacturaTieneDocumentos(invoice) {
+      const nota = invoice?.notaFactura;
+      return Boolean((Array.isArray(nota?.documentos) && nota.documentos.length) || nota?.url || nota?.path);
+    },
+    desgloseCobroFactura(invoice, multaOverride = undefined) {
+      const totalFactura = this.roundMoney(invoice?.totalFactura || 0);
+      const cobro = invoice?.contratoCobro || {};
+      const yaCobrado = String(cobro.estado || '').toUpperCase() === 'COBRADO';
+      const porcentajeGuardado = Number(cobro.retencionPorcentaje);
+      const tienePorcentajeGuardado = cobro.retencionPorcentaje !== null && cobro.retencionPorcentaje !== undefined && cobro.retencionPorcentaje !== '';
+      const retencionPorcentaje = yaCobrado && tienePorcentajeGuardado && Number.isFinite(porcentajeGuardado)
+        ? porcentajeGuardado
+        : Number(this.activeClient?.retencionPorcentaje || 0);
+      const retencionSnapshot = Number(cobro.retencionImporte);
+      const tieneRetencionGuardada = cobro.retencionImporte !== null && cobro.retencionImporte !== undefined && cobro.retencionImporte !== '';
+      const importeRetencion = yaCobrado && tieneRetencionGuardada && Number.isFinite(retencionSnapshot)
+        ? this.roundMoney(retencionSnapshot)
+        : this.roundMoney(totalFactura * retencionPorcentaje / 100);
+      const multaGuardada = invoice?.multaFactura?.importe;
+      const multaSnapshot = cobro.multaImporte;
+      const importeMulta = multaOverride !== undefined
+        ? this.roundMoney(multaOverride === '' || multaOverride === null ? 0 : multaOverride)
+        : yaCobrado && multaSnapshot !== null && multaSnapshot !== undefined
+          ? this.roundMoney(multaSnapshot)
+          : this.roundMoney(multaGuardada || 0);
+
+      return {
+        totalFactura,
+        retencionPorcentaje,
+        importeRetencion,
+        importeMulta,
+        totalSinRetencion: this.roundMoney(totalFactura - importeMulta),
+        totalConRetencion: this.roundMoney(totalFactura - importeRetencion - importeMulta)
+      };
+    },
+    comparacionNotaFactura(invoice) {
+      const importeNota = Number(invoice?.notaFactura?.importe);
+      const desglose = this.desgloseCobroFactura(invoice);
+      const diferencia = this.roundMoney(importeNota - desglose.totalConRetencion);
+      return {
+        importe: Number.isFinite(importeNota) ? importeNota : null,
+        diferencia,
+        coincide: Number.isFinite(importeNota) && Math.abs(diferencia) <= 0.01
+      };
+    },
+    puedeCobrarConforme(invoice) {
+      if (!Number(invoice?.ventaId || 0) || !invoice?.notaFactura) return false;
+      if (!this.notaFacturaTieneDocumentos(invoice)) return false;
+      if (!String(invoice.notaFactura.numero || '').trim() || !invoice.notaFactura.fecha) return false;
+      const desglose = this.desgloseCobroFactura(invoice);
+      if (desglose.totalConRetencion < 0 || desglose.totalSinRetencion < 0) return false;
+      return this.comparacionNotaFactura(invoice).coincide;
+    },
+    cobrarConformeBloqueo(invoice) {
+      if (String(invoice?.contratoCobro?.estado || '').toUpperCase() === 'COBRADO') return 'Esta factura ya está cobrada.';
+      if (!invoice?.notaFactura) return 'Primero guarda la nota de pago.';
+      if (!this.notaFacturaTieneDocumentos(invoice)) return 'Adjunta al menos un documento a la nota.';
+      if (!String(invoice.notaFactura.numero || '').trim()) return 'La nota debe tener número.';
+      if (!invoice.notaFactura.fecha) return 'La nota debe tener fecha.';
+      const desglose = this.desgloseCobroFactura(invoice);
+      if (desglose.totalConRetencion < 0 || desglose.totalSinRetencion < 0) return 'La multa supera el total disponible de la factura.';
+      if (!this.comparacionNotaFactura(invoice).coincide) return 'El importe de la nota debe coincidir con el total a cobrar con retención.';
+      return 'Registrar el cobro conforme a la nota guardada.';
+    },
     formatCurrency(value) {
       return new Intl.NumberFormat('es-BO', {
         style: 'currency',
@@ -660,8 +839,8 @@ export default {
     notaDiferenciaTexto(diferencia) {
       const amount = this.formatCurrency(Math.abs(Number(diferencia || 0)));
       return Number(diferencia) > 0
-        ? `La nota supera el total de la factura por ${amount}.`
-        : `La nota está por debajo del total de la factura por ${amount}.`;
+        ? `La nota supera el total a cobrar con retención por ${amount}.`
+        : `La nota está por debajo del total a cobrar con retención por ${amount}.`;
     },
     localDateInputValue() {
       const now = new Date();
@@ -1149,13 +1328,17 @@ export default {
 
         const response = await this.$admin.$get(`ventas/reportes/servicios-contrato/detalle?${params.toString()}`);
         this.activeClient = response?.cliente
-          ? { ...(item || {}), ...(response.cliente || {}) }
-          : { ...(item || {}), rows: [] };
+          ? { ...(item || {}), ...(response.cliente || {}), detalleNit: nit, detalleEmpresaCodigoCliente: empresaCodigoCliente }
+          : { ...(item || {}), rows: [], detalleNit: nit, detalleEmpresaCodigoCliente: empresaCodigoCliente };
+        this.retencionForm.porcentaje = String(this.activeClient?.retencionPorcentaje ?? 0);
       } catch (err) {
         this.activeClient = {
           ...(item || {}),
-          rows: []
+          rows: [],
+          detalleNit: nit,
+          detalleEmpresaCodigoCliente: empresaCodigoCliente
         };
+        this.retencionForm.porcentaje = String(this.activeClient?.retencionPorcentaje ?? 0);
         this.error = err?.response?.data?.message || 'No se pudo consultar el detalle del cliente.';
       } finally {
         this.detailLoading = false;
@@ -1234,7 +1417,7 @@ export default {
     async uploadNotaFactura() {
       const ventaId = Number(this.notaFacturaModal?.ventaId || 0);
       const archivosNota = this.notaFacturaForm.archivosNota;
-      if (!ventaId || !archivosNota.length || this.noteUploadingVentaId !== null) return;
+      if (!ventaId || this.noteUploadingVentaId !== null || (!archivosNota.length && !this.notaFacturaTieneDocumentos(this.notaFacturaModal))) return;
 
       const formData = new FormData();
       archivosNota.forEach((archivo) => formData.append('archivoNotas[]', archivo));
@@ -1251,8 +1434,8 @@ export default {
         const response = await this.$admin.$post(`ventas/${ventaId}/nota-factura`, formData, {
           headers: { 'Content-Type': 'multipart/form-data' }
         });
+        const activeClient = this.activeClient;
         this.notaFacturaModal = null;
-        this.activeClient = null;
         this.notaFacturaForm = {
           archivosNota: [],
           numeroNota: '',
@@ -1262,11 +1445,74 @@ export default {
           empresaCodigoCliente: ''
         };
         this.$toast?.success?.(response?.message || 'La nota de pago se guardó correctamente.');
-        this.loadReport();
+        if (activeClient) {
+          await this.openClientModal(
+            activeClient,
+            activeClient?.detalleNit || '',
+            activeClient?.detalleEmpresaCodigoCliente ?? null
+          );
+        }
+        await this.loadReport();
       } catch (error) {
         this.$toast?.error?.(error?.response?.data?.message || 'No se pudo guardar el documento.');
       } finally {
         this.noteUploadingVentaId = null;
+      }
+    },
+    async guardarRetencionCliente() {
+      const razonSocial = String(this.activeClient?.razonSocial || '').trim();
+      const porcentaje = Number(this.retencionForm.porcentaje);
+      if (!razonSocial) {
+        this.$toast?.error?.('No se pudo identificar la razón social del cliente.');
+        return;
+      }
+      if (!Number.isFinite(porcentaje) || porcentaje < 0 || porcentaje > 100) {
+        this.$toast?.error?.('Ingresa un porcentaje de retención entre 0 y 100.');
+        return;
+      }
+
+      this.retencionSaving = true;
+      try {
+        const response = await this.$admin.$put('ventas/reportes/servicios-contrato/retencion', {
+          razonSocial,
+          retencionPorcentaje: porcentaje
+        });
+        const retencionPorcentaje = Number(response?.retencionPorcentaje ?? porcentaje);
+        this.activeClient = { ...this.activeClient, retencionPorcentaje };
+        this.retencionForm.porcentaje = String(retencionPorcentaje);
+        this.report = {
+          ...this.report,
+          clientes: (this.report?.clientes || []).map((item) =>
+            this.normalizeText(item?.razonSocial) === this.normalizeText(razonSocial)
+              ? { ...item, retencionPorcentaje }
+              : item
+          )
+        };
+        this.$toast?.success?.(response?.message || 'Retención del cliente guardada.');
+      } catch (error) {
+        this.$toast?.error?.(error?.response?.data?.message || 'No se pudo guardar la retención del cliente.');
+      } finally {
+        this.retencionSaving = false;
+      }
+    },
+    async cobrarConforme(invoice) {
+      const ventaId = Number(invoice?.ventaId || 0);
+      if (!ventaId || !this.puedeCobrarConforme(invoice) || this.cobrandoConformeVentaId !== null) return;
+      this.cobrandoConformeVentaId = ventaId;
+      try {
+        const response = await this.$admin.$post(`ventas/${ventaId}/cobrar-conforme`, {});
+        this.$toast?.success?.(response?.message || 'Cobro conforme registrado.');
+        const activeClient = this.activeClient;
+        await this.openClientModal(
+          activeClient,
+          activeClient?.detalleNit || '',
+          activeClient?.detalleEmpresaCodigoCliente ?? null
+        );
+        await this.loadReport();
+      } catch (error) {
+        this.$toast?.error?.(error?.response?.data?.message || 'No se pudo registrar el cobro conforme.');
+      } finally {
+        this.cobrandoConformeVentaId = null;
       }
     },
     closeClientModal() {
@@ -1645,6 +1891,77 @@ export default {
   box-shadow: 0 32px 60px rgba(14, 31, 60, 0.2);
 }
 
+.service-retention-panel {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.8rem;
+  padding: 0.9rem;
+  margin: 0 0 0.8rem;
+  border: 1px solid #dce5f1;
+  border-radius: 14px;
+  background: #f7f9fc;
+}
+
+.service-retention-panel > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.service-retention-panel small {
+  color: #7182a0;
+}
+
+.service-retention-input {
+  width: min(180px, 30%);
+}
+
+.service-collection-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(120px, 1fr));
+  gap: 0.6rem;
+  margin: 0 0 0.9rem;
+}
+
+.service-collection-summary article {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.8rem;
+  border: 1px solid #dfe7f4;
+  border-radius: 12px;
+  background: #f9fbfe;
+}
+
+.service-collection-summary article span {
+  color: #7182a0;
+  font-size: 0.74rem;
+}
+
+.service-collection-summary article strong {
+  color: #1c3563;
+}
+
+.service-collection-summary .service-collection-total {
+  background: #eef9f8;
+  border-color: #bfe6e2;
+}
+
+.service-invoice-actions {
+  display: flex;
+  min-width: 140px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+}
+
+.service-cobro-hint,
+.service-save-block-reason {
+  color: #9c4b00;
+  font-size: 0.76rem;
+}
+
 .service-note-backdrop {
   z-index: 2010;
 }
@@ -1808,9 +2125,15 @@ export default {
 
 .service-note-modal-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 0.65rem;
   margin-top: 1.1rem;
+}
+
+.service-save-block-reason {
+  margin-right: auto;
+  max-width: 420px;
 }
 
 @media (max-width: 1100px) {
@@ -1843,6 +2166,23 @@ export default {
 
   .service-note-modal-actions {
     flex-direction: column-reverse;
+  }
+
+  .service-retention-panel {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .service-retention-input {
+    width: 100%;
+  }
+
+  .service-collection-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .service-save-block-reason {
+    margin-right: 0;
   }
 
   .service-note-modal-actions .service-btn {
