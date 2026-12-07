@@ -7,12 +7,20 @@
           <section class="service-hero-card">
             <BasePageHeading title="Servicios contrato" icon="file" eyebrow="Reportes y control" description="Explora las ventas por cliente, NIT y razón social. Exporta el detalle cuando lo necesites." />
 
-            <div class="service-toolbar">
+            <form class="service-toolbar" @submit.prevent="aplicarFiltrosFacturas">
               <label class="service-field service-field-search">
                 <span>Buscar cliente</span>
                 <input v-model.trim="searchTerm" type="text" placeholder="NIT, razón social, servicio o unidad del cliente..." />
               </label>
 
+              <label class="service-field">
+                <span>N.º de factura</span>
+                <input v-model.trim="filters.numeroFactura" type="text" maxlength="40" placeholder="7066" />
+              </label>
+              <label class="service-field">
+                <span>Importe de factura (Bs)</span>
+                <input v-model.trim="filters.importeFactura" type="text" inputmode="decimal" maxlength="24" placeholder="4.621,00" />
+              </label>
               <label class="service-field">
                 <span>M&aacute;ximo filas</span>
                 <select v-model.number="filters.limite">
@@ -33,16 +41,17 @@
                   <i class="fas fa-file-pdf"></i>
                   <span>{{ pdfLoading ? 'Generando...' : 'Exportar PDF' }}</span>
                 </button>
-                <button type="button" class="service-btn service-btn-primary" @click="loadReport">
-                  <i class="fas fa-sync-alt"></i>
-                  <span>Actualizar</span>
+                <button type="submit" class="service-btn service-btn-primary" :disabled="load">
+                  <i class="fas fa-search"></i>
+                  <span>Buscar</span>
                 </button>
-                <button type="button" class="service-btn service-btn-secondary" @click="clearSearch">
+                <button type="button" class="service-btn service-btn-secondary" :disabled="load" @click="clearSearch">
                   <i class="fas fa-eraser"></i>
                   <span>Limpiar</span>
                 </button>
               </div>
-            </div>
+            </form>
+            <p v-if="filtroFacturaError" class="service-save-block-reason" role="alert">{{ filtroFacturaError }}</p>
 
             <section v-if="error" class="service-error-card">
               <h3>No se pudo cargar el reporte</h3>
@@ -186,7 +195,7 @@
                   <div class="service-table-head">
                     <div>
                       <h3>{{ activeClient.razonSocial || 'Sin raz&oacute;n social' }}<small v-if="activeClient.empresaCodigoCliente"> · {{ unidadClienteLabel(activeClient.empresaCodigoCliente) }}</small></h3>
-                      <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ activeClient.cantidadVentas }} factura(s) de contrato.</p>
+                      <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ detailLoading ? activeClient.cantidadVentas : activeInvoices.length }} factura(s) de contrato.</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary" @click="closeClientModal">
                       Cerrar
@@ -194,7 +203,7 @@
                   </div>
 
                   <p v-if="!puedeGestionarNotasYCobros" class="service-cobro-hint">
-                    Se requiere permiso para guardar notas y registrar cobros de Servicios contrato.
+                    Se requiere permiso para gestionar retenciones, notas, pagos y documentos de cobro.
                   </p>
                   <section class="service-retention-panel">
                     <div>
@@ -203,9 +212,9 @@
                     </div>
                     <label class="service-field service-retention-input">
                       <span>Porcentaje</span>
-                      <input v-model.trim="retencionForm.porcentaje" type="number" min="0" max="100" step="0.01" placeholder="0" :disabled="!puedeEditarRetencion" />
+                      <input v-model.trim="retencionForm.porcentaje" type="number" min="0" max="100" step="0.01" placeholder="0" :disabled="!puedeGestionarNotasYCobros || detailLoading || retencionSaving" />
                     </label>
-                    <button type="button" class="service-btn service-btn-secondary" :disabled="!puedeEditarRetencion || retencionSaving || retencionForm.porcentaje === ''" @click="guardarRetencionCliente">
+                    <button type="button" class="service-btn service-btn-secondary" :disabled="!puedeGestionarNotasYCobros || detailLoading || retencionSaving || retencionForm.porcentaje === ''" @click="guardarRetencionCliente">
                       {{ retencionSaving ? 'Guardando...' : 'Guardar retención' }}
                     </button>
                   </section>
@@ -331,8 +340,20 @@
                           </td>
                           <td>
                             <div class="service-invoice-actions">
+                              <template v-if="facturaCobrada(invoice)">
+                                <div v-if="invoice.contratoCobro.numeroDocumento" class="service-cobro-documento">
+                                  <strong>Con imputación · {{ invoice.contratoCobro.numeroDocumento }}</strong>
+                                  <small v-if="invoice.contratoCobro.fechaDocumento">{{ formatNoteDate(invoice.contratoCobro.fechaDocumento) }}</small>
+                                </div>
+                                <button
+                                  v-if="puedeGestionarNotasYCobros && invoice.ventaId"
+                                  type="button"
+                                  class="service-btn service-btn-secondary service-btn-inline"
+                                  @click="abrirDocumentoCobro(invoice)"
+                                >{{ invoice.contratoCobro.numeroDocumento ? 'Editar con imputación' : 'Registrar con imputación' }}</button>
+                              </template>
                               <button
-                                v-if="!facturaCobrada(invoice)"
+                                v-else
                                 type="button"
                                 class="service-btn service-btn-primary service-btn-inline"
                                 :disabled="!puedeCobrarConforme(invoice) || cobrandoConformeVentaId === invoice.ventaId"
@@ -444,7 +465,7 @@
                   <div v-if="pagosFactura(pagoFacturaModal).length" class="service-table-wrap">
                     <table class="service-table service-payment-table">
                       <thead>
-                        <tr><th>Número de pago</th><th>Fecha de pago</th><th>Importe</th></tr>
+                        <tr><th>N.º de documento sin imputación</th><th>Fecha de pago</th><th>Importe</th></tr>
                       </thead>
                       <tbody>
                         <tr v-for="(pago, indice) in pagosFactura(pagoFacturaModal)" :key="pago.numeroPago || indice">
@@ -459,7 +480,7 @@
                   <template v-if="puedeCobrarConforme(pagoFacturaModal)">
                     <div class="service-note-fields-row">
                       <label class="service-note-field">
-                        <span>Número de pago</span>
+                        <span>Número de documento sin imputación</span>
                         <input v-model.trim="pagoFacturaForm.numeroPago" type="text" maxlength="80" required />
                       </label>
                       <label class="service-note-field">
@@ -483,6 +504,34 @@
                     <small v-if="pagoConfirmacionBloqueo" class="service-save-block-reason">{{ pagoConfirmacionBloqueo }}</small>
                     <button type="submit" class="service-btn service-btn-primary" :disabled="cobrandoConformeVentaId !== null || !!pagoConfirmacionBloqueo">
                       {{ cobrandoConformeVentaId !== null ? 'Guardando...' : (pagoAConfirmar.coincide ? 'Cobrar conforme' : 'Guardar pago') }}
+                    </button>
+                  </div>
+                </form>
+              </div>
+              <div v-if="documentoCobroModal" class="service-modal-backdrop service-note-backdrop" @click.self="cerrarDocumentoCobro">
+                <form class="service-modal-card service-note-modal-card" role="dialog" aria-modal="true" aria-labelledby="service-collection-document-title" @submit.prevent="guardarDocumentoCobro">
+                  <div class="service-table-head">
+                    <div>
+                      <h3 id="service-collection-document-title">Documento con imputación</h3>
+                      <p>Factura {{ documentoCobroModal.numeroFactura || 'sin número' }}</p>
+                    </div>
+                    <button type="button" class="service-btn service-btn-secondary service-btn-inline" :disabled="documentoCobroGuardando" @click="cerrarDocumentoCobro">Cerrar</button>
+                  </div>
+                  <div class="service-note-fields-row">
+                    <label class="service-note-field">
+                      <span>Número de documento</span>
+                      <input v-model.trim="documentoCobroForm.numeroDocumento" type="text" maxlength="80" :disabled="documentoCobroGuardando" required />
+                    </label>
+                    <label class="service-note-field">
+                      <span>Fecha del documento (opcional)</span>
+                      <input v-model="documentoCobroForm.fechaDocumento" type="date" :disabled="documentoCobroGuardando" />
+                    </label>
+                  </div>
+                  <p v-if="documentoCobroError" class="service-save-block-reason" role="alert">{{ documentoCobroError }}</p>
+                  <div class="service-note-modal-actions">
+                    <button type="button" class="service-btn service-btn-secondary" :disabled="documentoCobroGuardando" @click="cerrarDocumentoCobro">Cancelar</button>
+                    <button type="submit" class="service-btn service-btn-primary" :disabled="documentoCobroGuardando || !documentoCobroForm.numeroDocumento">
+                      {{ documentoCobroGuardando ? 'Guardando...' : 'Guardar documento' }}
                     </button>
                   </div>
                 </form>
@@ -539,9 +588,9 @@ export default {
       page: 'Servicios contrato',
       searchTerm: '',
       expandedCompanies: {},
-      filters: {
-        limite: 200
-      },
+      filters: { limite: 200, numeroFactura: '', importeFactura: '' },
+      filtrosReporteAplicados: { limite: 200, numeroFactura: '', importeFactura: null },
+      filtroFacturaError: '',
       pdfLoading: false,
       pdfAssetCache: {},
       activeClient: null,
@@ -562,6 +611,10 @@ export default {
       pagoFacturaModal: null,
       pagoFacturaError: '',
       pagoFacturaForm: { numeroPago: '', fechaPago: '', importePagado: '' },
+      documentoCobroModal: null,
+      documentoCobroForm: { numeroDocumento: '', fechaDocumento: '' },
+      documentoCobroGuardando: false,
+      documentoCobroError: '',
       documentosNotaModal: null,
       documentoIndice: 0,
       documentoSolicitud: 0,
@@ -648,7 +701,12 @@ export default {
         if (!invoice.empresaCodigoCliente && row?.empresaCodigoCliente) invoice.empresaCodigoCliente = row.empresaCodigoCliente;
       });
 
-      return Array.from(invoices.values());
+      const { numeroFactura, importeFactura } = this.filtrosReporteAplicados;
+      const numeroBuscado = this.normalizarNumeroFactura(numeroFactura);
+      return Array.from(invoices.values()).filter((invoice) =>
+        (!numeroBuscado || this.normalizarNumeroFactura(invoice.numeroFactura) === numeroBuscado)
+        && (importeFactura === null || this.roundMoney(invoice.totalFactura) === importeFactura)
+      );
     },
     unidadClienteOpcionesModal() {
       return this.unidadClienteGrupos(
@@ -705,11 +763,9 @@ export default {
       const totalMultas = this.roundMoney(multasRegistradas - multaDeLaNota + multaNueva);
       return this.desgloseCobroFactura(this.notaFacturaModal, totalMultas);
     },
-    puedeEditarRetencion() {
-      return this.$store.state.auth.permissions.includes('ventas.write');
-    },
     puedeGestionarNotasYCobros() {
-      return this.puedeEditarRetencion || this.$store.state.auth.permissions.includes('ventas.contratos.cobros');
+      const permisos = this.$store.state.auth.permissions;
+      return permisos.includes('ventas.write') || permisos.includes('ventas.contratos.cobros');
     },
     notaFechaLimitePago() {
       return this.calcularFechaLimitePago(this.notaFacturaForm.fechaNota);
@@ -730,7 +786,7 @@ export default {
       const bloqueo = this.cobrarConformeBloqueo(this.pagoFacturaModal);
       if (bloqueo) return bloqueo;
       if (!this.pagoFacturaForm.numeroPago || !this.pagoFacturaForm.fechaPago || this.pagoAConfirmar.importe === null) {
-        return 'Ingresa el número, la fecha y el importe válido del pago.';
+        return 'Ingresa el número del documento sin imputación, la fecha y el importe del pago.';
       }
       if (this.pagoAConfirmar.diferencia < 0) return 'Ingresa un importe igual o menor al saldo pendiente.';
       if (this.pagoSaldoPendiente > 0 && this.pagoAConfirmar.importe === 0) return 'Ingresa un importe mayor a cero.';
@@ -879,6 +935,10 @@ export default {
       const amount = Number(value);
       const cents = Math.abs(amount) * 100;
       return Math.sign(amount) * Math.round(cents + cents * Number.EPSILON) / 100;
+    },
+    normalizarNumeroFactura(value) {
+      const numero = String(value ?? '').trim().toLowerCase();
+      return /^\d+$/.test(numero) ? numero.replace(/^0+(?=\d)/, '') : numero;
     },
     parseImporteContrato(value) {
       const text = String(value ?? '').trim().replace(/^(?:Bs\.?|BOB)\s*/i, '');
@@ -1172,8 +1232,7 @@ export default {
       ]));
     },
     async fetchPdfClients(targetItem = null) {
-      const params = new URLSearchParams();
-      params.append('limite', String(Number(this.filters.limite || 200)));
+      const params = this.parametrosReporteContrato();
       params.append('includeRows', '1');
 
       const pdfResponse = await this.$admin.$get(`ventas/reportes/servicios-contrato?${params.toString()}`);
@@ -1533,6 +1592,12 @@ export default {
     },
     clearSearch() {
       this.searchTerm = '';
+      this.filters.numeroFactura = '';
+      this.filters.importeFactura = '';
+      this.filtroFacturaError = '';
+      if (this.error || this.filtrosReporteAplicados.numeroFactura || this.filtrosReporteAplicados.importeFactura !== null) {
+        return this.aplicarFiltrosFacturas();
+      }
     },
     async openClientModal(item, nit = '', empresaCodigoCliente = null) {
       if (!item) {
@@ -1708,7 +1773,7 @@ export default {
       if (cliente) await this.openClientModal(cliente, cliente.detalleNit || '', cliente.detalleEmpresaCodigoCliente ?? null);
     },
     async guardarRetencionCliente() {
-      if (!this.puedeEditarRetencion) return;
+      if (!this.puedeGestionarNotasYCobros || this.detailLoading || this.retencionSaving || this.retencionForm.porcentaje === '') return;
       const razonSocial = String(this.activeClient?.razonSocial || '').trim();
       const porcentaje = Number(this.retencionForm.porcentaje);
       if (!razonSocial) {
@@ -1757,6 +1822,19 @@ export default {
       this.pagoFacturaModal = null;
       this.pagoFacturaError = '';
     },
+    actualizarCobroFactura(ventaId, cobro) {
+      if (this.pagoFacturaModal?.ventaId === ventaId) {
+        this.pagoFacturaModal = { ...this.pagoFacturaModal, contratoCobro: cobro };
+      }
+      if (this.activeClient) {
+        this.activeClient = {
+          ...this.activeClient,
+          rows: (this.activeClient.rows || []).map((row) =>
+            Number(row.ventaId) === ventaId ? { ...row, contratoCobro: cobro } : row
+          )
+        };
+      }
+    },
     async cobrarConforme() {
       if (!this.pagoFacturaModal || this.pagoConfirmacionBloqueo || this.cobrandoConformeVentaId !== null) return;
 
@@ -1772,15 +1850,7 @@ export default {
         this.pagoFacturaForm = { numeroPago: '', fechaPago: '', importePagado: '' };
         this.$toast?.success?.(response?.message || 'Pago registrado.');
         if (response?.cobro) {
-          this.pagoFacturaModal = { ...this.pagoFacturaModal, contratoCobro: response.cobro };
-          if (this.activeClient) {
-            this.activeClient = {
-              ...this.activeClient,
-              rows: (this.activeClient.rows || []).map((row) =>
-                Number(row.ventaId) === ventaId ? { ...row, contratoCobro: response.cobro } : row
-              )
-            };
-          }
+          this.actualizarCobroFactura(ventaId, response.cobro);
           if (response.cobro.estado === 'COBRADO') await this.recargarFacturasCliente();
         }
       } catch (error) {
@@ -1792,6 +1862,41 @@ export default {
         }
       } finally {
         this.cobrandoConformeVentaId = null;
+      }
+    },
+    abrirDocumentoCobro(invoice) {
+      if (!this.puedeGestionarNotasYCobros || !invoice?.ventaId || !this.facturaCobrada(invoice)) return;
+      this.documentoCobroModal = invoice;
+      this.documentoCobroForm = {
+        numeroDocumento: invoice.contratoCobro.numeroDocumento || '',
+        fechaDocumento: invoice.contratoCobro.fechaDocumento || ''
+      };
+      this.documentoCobroError = '';
+    },
+    cerrarDocumentoCobro() {
+      if (this.documentoCobroGuardando) return;
+      this.documentoCobroModal = null;
+      this.documentoCobroError = '';
+    },
+    async guardarDocumentoCobro() {
+      const factura = this.documentoCobroModal;
+      const { numeroDocumento, fechaDocumento } = this.documentoCobroForm;
+      if (!this.puedeGestionarNotasYCobros || !factura || !numeroDocumento.trim() || this.documentoCobroGuardando) return;
+
+      this.documentoCobroGuardando = true;
+      this.documentoCobroError = '';
+      try {
+        const response = await this.$admin.$put(`ventas/${factura.ventaId}/documento-cobro`, {
+          numeroDocumento: numeroDocumento.trim(),
+          fechaDocumento: fechaDocumento || null
+        });
+        this.actualizarCobroFactura(factura.ventaId, response.cobro);
+        this.documentoCobroModal = null;
+        this.$toast?.success?.('Documento con imputación guardado.');
+      } catch (error) {
+        this.documentoCobroError = this.mensajeErrorAccionContrato(error, 'No se pudo guardar el documento con imputación.');
+      } finally {
+        this.documentoCobroGuardando = false;
       }
     },
     abrirDocumentosNota(invoice, nota, indice = 0) {
@@ -1870,7 +1975,7 @@ export default {
     mensajeErrorAccionContrato(error, fallback) {
       const data = error?.response?.data;
       if (data?.required_permission?.includes('ventas.contratos.cobros')) {
-        return 'Tu sesión requiere permiso para guardar notas y registrar cobros de Servicios contrato.';
+        return 'Tu sesión requiere permiso para gestionar cobros de Servicios contrato.';
       }
       if (data?.required_permission?.includes('ventas.write')) {
         return 'Tu sesión requiere el permiso Crear/editar ventas para esta acción.';
@@ -1879,22 +1984,39 @@ export default {
       return fieldError || data?.message || data?.error || fallback;
     },
     closeClientModal() {
-      if (this.notaGuardandoVentaId !== null || this.cobrandoConformeVentaId !== null) return;
+      if (this.notaGuardandoVentaId !== null || this.cobrandoConformeVentaId !== null || this.documentoCobroGuardando || this.retencionSaving) return;
       this.activeClient = null;
       this.detailLoading = false;
       this.closeNotaFacturaModal();
       this.closePagoFacturaModal();
+      this.cerrarDocumentoCobro();
       this.closeDocumentosNota();
     },
-    async loadReport() {
+    aplicarFiltrosFacturas() {
+      const { limite, numeroFactura, importeFactura: importeIngresado } = this.filters;
+      const importeFactura = this.parseImporteContrato(importeIngresado);
+      this.filtroFacturaError = '';
+      if (importeIngresado && importeFactura === null) {
+        this.filtroFacturaError = 'Ingresa un importe válido con hasta dos decimales.';
+        return;
+      }
+      return this.loadReport({ limite, numeroFactura, importeFactura });
+    },
+    parametrosReporteContrato(filtros = this.filtrosReporteAplicados) {
+      const params = new URLSearchParams({ limite: String(filtros.limite) });
+      if (filtros.numeroFactura) params.append('numeroFactura', filtros.numeroFactura);
+      if (filtros.importeFactura !== null) params.append('importeFactura', filtros.importeFactura.toFixed(2));
+      return params;
+    },
+    async loadReport(filtros = this.filtrosReporteAplicados) {
+      if (this.load) return;
       this.load = true;
       this.error = '';
 
       try {
-        const params = new URLSearchParams();
-        params.append('limite', String(Number(this.filters.limite || 200)));
-
+        const params = this.parametrosReporteContrato(filtros);
         const response = await this.$admin.$get(`ventas/reportes/servicios-contrato?${params.toString()}`);
+        this.filtrosReporteAplicados = filtros;
         this.report = {
           resumen: response?.resumen || this.report.resumen,
           clientes: Array.isArray(response?.clientes) ? response.clientes : []
@@ -1952,13 +2074,14 @@ export default {
 .service-toolbar {
   margin-top: 1.3rem;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 180px auto;
+  grid-template-columns: minmax(200px, 1fr) minmax(110px, 0.28fr) minmax(150px, 0.35fr) 120px auto;
   gap: 0.9rem;
   align-items: end;
 }
 
 .service-field {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 0.45rem;
 }
@@ -1984,6 +2107,7 @@ export default {
 
 .service-toolbar-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   justify-content: flex-end;
 }
@@ -2332,6 +2456,11 @@ export default {
   gap: 0.35rem;
 }
 
+.service-cobro-documento {
+  max-width: 190px;
+  overflow-wrap: anywhere;
+}
+
 .service-cobro-hint,
 .service-save-block-reason {
   color: #9c4b00;
@@ -2643,22 +2772,30 @@ export default {
   max-width: 420px;
 }
 
+@media (max-width: 1390px) {
+  .service-toolbar {
+    grid-template-columns: minmax(0, 2fr) minmax(105px, 1fr) minmax(145px, 1fr) 115px;
+  }
+
+  .service-toolbar-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
 @media (max-width: 1100px) {
   .service-summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .service-toolbar {
-    grid-template-columns: 1fr;
-  }
-
-  .service-toolbar-actions {
-    justify-content: flex-start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
 @media (max-width: 640px) {
-  .service-summary-grid {
+  .service-summary-grid,
+  .service-toolbar {
     grid-template-columns: 1fr;
   }
 
