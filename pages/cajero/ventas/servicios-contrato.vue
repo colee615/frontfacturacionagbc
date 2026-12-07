@@ -204,12 +204,12 @@
 
                   <div class="service-invoice-modal-body">
                     <p v-if="activeClientHasEcaInvoices" class="service-cobro-hint">
-                      Las facturas ECA se incluyen en el reporte. La gestión de retenciones, notas y pagos de esta ventana aplica a facturas de contrato.
+                      Las facturas ECA usan el mismo flujo de notas, retención, pagos parciales y documento con imputación que las facturas de contrato.
                     </p>
-                    <p v-if="activeClientHasContractInvoices && !puedeGestionarNotasYCobros" class="service-cobro-hint">
+                    <p v-if="activeClientHasManagedInvoices && !puedeGestionarNotasYCobros" class="service-cobro-hint">
                       Se requiere permiso para gestionar retenciones, notas, pagos y documentos de cobro.
                     </p>
-                    <section v-if="activeClientHasContractInvoices" class="service-retention-panel">
+                    <section v-if="activeClientHasManagedInvoices" class="service-retention-panel">
                       <div>
                         <strong>Retención de garantía</strong>
                         <small>El porcentaje se aplica al total facturado y queda fijado al registrar el primer pago. Usa 0% si no corresponde.</small>
@@ -223,7 +223,7 @@
                       </button>
                     </section>
 
-                    <section v-if="activeClientHasContractInvoices && !detailLoading && activeClient.garantiasAnuales" class="service-retention-panel">
+                    <section v-if="activeClientHasManagedInvoices && !detailLoading && activeClient.garantiasAnuales" class="service-retention-panel">
                       <div>
                         <strong>Garantía acumulada</strong>
                         <small>Retenciones de facturas cobradas de todos los NIT y unidades de esta empresa.</small>
@@ -240,7 +240,7 @@
                       </div>
                     </section>
 
-                    <div v-if="activeClientHasContractInvoices" class="service-collection-summary">
+                    <div v-if="activeClientHasManagedInvoices" class="service-collection-summary">
                       <article><span>Total facturado</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalFactura) }}</strong></article>
                       <article><span>Retención de las facturas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeRetencion) }}</strong></article>
                       <article><span>Multas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeMultas) }}</strong></article>
@@ -265,16 +265,16 @@
                             </div>
                           </div>
                           <div class="service-invoice-status">
-                            <template v-if="invoice.tieneContrato">
+                            <template v-if="invoice.tieneContrato || invoice.tieneEca">
                               <span :class="['service-note-status', claseEstadoCobro(invoice)]">{{ estadoCobroVisible(invoice) }}</span>
                               <small v-if="invoice.contratoCobro.cobradoAt">{{ formatDateTime(invoice.contratoCobro.cobradoAt) }}</small>
                             </template>
-                            <span v-else class="service-note-status service-note-status-empty">Solo consulta</span>
+                            <span v-else class="service-note-status service-note-status-empty">Revisar tipo de servicio</span>
                           </div>
                           <p v-if="invoice.detalles.length || invoice.servicios.length" class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') }}</p>
                         </header>
 
-                        <div v-if="invoice.tieneContrato" class="service-invoice-body">
+                        <div v-if="invoice.tieneContrato || invoice.tieneEca" class="service-invoice-body">
                           <section class="service-invoice-panel">
                             <h5>Cálculo del cobro</h5>
                             <dl class="service-invoice-amounts service-invoice-calculation">
@@ -374,11 +374,6 @@
                             <small v-if="editarNotas && invoice.notasFactura.length && bloqueoCobro" class="service-cobro-hint">{{ bloqueoCobro }}</small>
                           </section>
                         </div>
-                        <section v-else class="service-invoice-panel service-eca-notice">
-                          <h5>Factura ECA incluida en el reporte</h5>
-                          <p>Importe de factura: <strong>{{ formatCurrency(invoice.totalFactura) }}</strong></p>
-                          <p>Las notas, retenciones y pagos de esta ventana están habilitados para facturas de contrato.</p>
-                        </section>
                       </li>
                     </ul>
                   </div>
@@ -735,8 +730,8 @@ export default {
         && (importeFactura === null || this.roundMoney(invoice.totalFactura) === importeFactura)
       );
     },
-    activeClientHasContractInvoices() {
-      return this.activeInvoices.some((invoice) => invoice.tieneContrato);
+    activeClientHasManagedInvoices() {
+      return this.activeInvoices.some((invoice) => invoice.tieneContrato || invoice.tieneEca);
     },
     activeClientHasEcaInvoices() {
       return this.activeInvoices.some((invoice) => invoice.tieneEca);
@@ -786,7 +781,6 @@ export default {
       };
 
       this.activeInvoices.forEach((invoice) => {
-        if (!invoice.tieneContrato) return;
         const amounts = this.desgloseCobroFactura(invoice);
         summary.totalFactura += amounts.totalFactura;
         summary.importeRetencion += amounts.importeRetencion;
@@ -1107,7 +1101,7 @@ export default {
       return !this.cobrarConformeBloqueo(invoice);
     },
     cobrarConformeBloqueo(invoice) {
-      if (!this.puedeGestionarNotasYCobros) return 'Se requiere permiso para registrar cobros de Servicios contrato.';
+      if (!this.puedeGestionarNotasYCobros) return 'Se requiere permiso para registrar cobros de Servicios contrato y ECA.';
       if (this.facturaCobrada(invoice)) return 'Esta factura ya está cobrada.';
       if (!Number(invoice?.ventaId || 0)) return 'La factura no tiene una venta vinculada.';
       if (this.notaGuardandoVentaId === invoice.ventaId) return 'Espera a que termine el cambio en la nota.';
@@ -2054,7 +2048,7 @@ export default {
     mensajeErrorAccionContrato(error, fallback) {
       const data = error?.response?.data;
       if (data?.required_permission?.includes('ventas.contratos.cobros')) {
-        return 'Tu sesión requiere permiso para gestionar cobros de Servicios contrato.';
+        return 'Tu sesión requiere permiso para gestionar cobros de Servicios contrato y ECA.';
       }
       if (data?.required_permission?.includes('ventas.write')) {
         return 'Tu sesión requiere el permiso Crear/editar ventas para esta acción.';
