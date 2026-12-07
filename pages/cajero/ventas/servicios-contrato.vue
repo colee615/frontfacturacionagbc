@@ -53,6 +53,64 @@
             </form>
             <p v-if="filtroFacturaError" class="service-save-block-reason" role="alert">{{ filtroFacturaError }}</p>
 
+            <section class="treasury-report-card">
+              <div class="treasury-report-heading">
+                <div>
+                  <p class="service-kicker">Tesorería y auditoría</p>
+                  <h3>Cuentas por cobrar</h3>
+                  <p>Emite un corte de facturas de contrato y ECA con retenciones, multas, pagos, vencimientos y QR de verificación.</p>
+                </div>
+                <span class="treasury-report-badge"><i class="fas fa-qrcode"></i> Corte verificable</span>
+              </div>
+              <form class="treasury-report-toolbar" @submit.prevent="generarReporteTesoreria">
+                <label class="service-field">
+                  <span>Desde · opcional</span>
+                  <input v-model="tesoreriaFilters.fechaInicio" type="date" />
+                </label>
+                <label class="service-field">
+                  <span>Hasta · opcional</span>
+                  <input v-model="tesoreriaFilters.fechaFin" type="date" />
+                </label>
+                <label class="service-field">
+                  <span>Estado de cobro</span>
+                  <select v-model="tesoreriaFilters.estadoCobro">
+                    <option value="TODOS">Todos los estados</option>
+                    <option value="PENDIENTE">Pendientes</option>
+                    <option value="PAGO_PARCIAL">Pagos parciales</option>
+                    <option value="VENCIDO">Solo vencidos</option>
+                    <option value="SIN_NOTA">Facturas sin nota</option>
+                    <option value="SIN_RESPALDO">Notas sin respaldo documental</option>
+                    <option value="NOTA_SIN_IMPORTE">Nota sin importe declarado</option>
+                    <option value="NOTA_DIFIERE">Nota no coincide con factura</option>
+                    <option value="CALCULO_DIFIERE">Neto guardado no coincide con cálculo</option>
+                    <option value="INCONSISTENTE">Cobro inconsistente</option>
+                    <option value="COBRADO">Cobrados</option>
+                  </select>
+                </label>
+                <label class="service-field">
+                  <span>Servicio</span>
+                  <select v-model="tesoreriaFilters.tipoServicio">
+                    <option value="TODOS">Contrato y ECA</option>
+                    <option value="CONTRATO">Solo contrato</option>
+                    <option value="ECA">Solo ECA</option>
+                  </select>
+                </label>
+                <button type="submit" class="service-btn service-btn-primary treasury-report-button" :disabled="tesoreriaLoading">
+                  <i :class="tesoreriaLoading ? 'fas fa-spinner fa-spin' : 'fas fa-file-invoice-dollar'"></i>
+                  <span>{{ tesoreriaLoading ? 'Preparando corte...' : 'Generar PDF + QR' }}</span>
+                </button>
+              </form>
+              <p class="treasury-report-help">Por defecto incluye todos los clientes, todo el historial y servicios contrato + ECA. Las fechas son opcionales. El corte resume saldos, vencimientos, multas, retenciones y alertas por cliente/NIT/unidad; suma las notas de cada factura para conciliarlas contra el total. También se aplican los filtros de búsqueda superiores.</p>
+              <div v-if="tesoreriaError" class="treasury-report-error" role="alert">{{ tesoreriaError }}</div>
+              <div v-if="tesoreriaLastReport" class="treasury-report-result">
+                <div>
+                  <strong>Corte {{ tesoreriaLastReport.codigo }}</strong>
+                  <span>{{ tesoreriaLastReport.reporte.resumen.clientes }} clientes · {{ tesoreriaLastReport.reporte.resumen.facturas }} facturas · Pendiente {{ formatCurrency(tesoreriaLastReport.reporte.resumen.saldoPendiente) }} · Vencido {{ formatCurrency(tesoreriaLastReport.reporte.resumen.saldoVencido) }} · Para revisar {{ tesoreriaLastReport.reporte.resumen.facturasParaRevisar }}</span>
+                </div>
+                <a :href="tesoreriaLastReport.verificationUrl" target="_blank" rel="noopener">Abrir verificación en SAFE</a>
+              </div>
+            </section>
+
             <section v-if="error" class="service-error-card">
               <h3>No se pudo cargar el reporte</h3>
               <p>{{ error }}</p>
@@ -585,6 +643,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { saveAs } from 'file-saver';
+import { BarcodeFormat, EncodeHintType, QRCodeWriter } from '@zxing/library';
 import { contratoUnidadesCliente } from '~/utils/contratoUnidadesCliente';
 
 export default {
@@ -600,6 +659,15 @@ export default {
       filtrosReporteAplicados: { limite: 200, numeroFactura: '', importeFactura: null },
       filtroFacturaError: '',
       pdfLoading: false,
+      tesoreriaLoading: false,
+      tesoreriaError: '',
+      tesoreriaLastReport: null,
+      tesoreriaFilters: {
+        fechaInicio: '',
+        fechaFin: '',
+        estadoCobro: 'TODOS',
+        tipoServicio: 'TODOS'
+      },
       pdfAssetCache: {},
       activeClient: null,
       detailLoading: false,
@@ -1663,6 +1731,345 @@ export default {
         this.pdfLoading = false;
       }
     },
+    qrPngDataUrl(value, size = 280) {
+      const hints = new Map();
+      hints.set(EncodeHintType.MARGIN, 2);
+      const matrix = new QRCodeWriter().encode(String(value), BarcodeFormat.QR_CODE, size, size, hints);
+      const width = matrix.getWidth();
+      const height = matrix.getHeight();
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('No se pudo preparar el QR del reporte.');
+      const image = context.createImageData(width, height);
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const pixel = (y * width + x) * 4;
+          const color = matrix.get(x, y) ? 0 : 255;
+          image.data[pixel] = color;
+          image.data[pixel + 1] = color;
+          image.data[pixel + 2] = color;
+          image.data[pixel + 3] = 255;
+        }
+      }
+      context.putImageData(image, 0, 0);
+      return canvas.toDataURL('image/png');
+    },
+    async buildTreasuryPdf(bundle) {
+      const report = bundle?.reporte || {};
+      const rows = Array.isArray(report.facturas) ? report.facturas : [];
+      if (!bundle?.verificationUrl || !bundle?.snapshotHash) throw new Error('El servidor no devolvió los datos de verificación del corte.');
+
+      const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'legal' });
+      const pageWidth = doc.internal.pageSize.getWidth();
+      const pageHeight = doc.internal.pageSize.getHeight();
+      const marginLeft = 10;
+      const marginRightWithQr = 43;
+      const contentWidth = pageWidth - marginLeft - marginRightWithQr;
+      const summary = report.resumen || {};
+      const generatedAt = this.currentPdfTimestamp();
+      const generatedBy = report.generadoPor || this.currentPdfUserLabel();
+      const filters = report.filtros || {};
+      const fechaDesde = report.periodo?.desde ? this.formatNoteDate(report.periodo.desde) : 'Inicio de historial';
+      const fechaHasta = report.periodo?.hasta ? this.formatNoteDate(report.periodo.hasta) : 'Sin límite';
+      const search = [filters.buscar, filters.numeroFactura ? `Factura ${filters.numeroFactura}` : '', filters.importeFactura ? `Importe Bs ${filters.importeFactura}` : '']
+        .filter(Boolean).join(' · ') || 'Sin búsqueda por cliente o factura';
+      const qrData = this.qrPngDataUrl(bundle.verificationUrl, 300);
+
+      await this.drawPdfHeader(doc);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      doc.setTextColor(23, 52, 95);
+      doc.text('REPORTE DE TESORERÍA · CUENTAS POR COBRAR', marginLeft, 33);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(82, 100, 124);
+      doc.text('Servicios contrato y ECA', marginLeft, 37);
+      doc.addImage(qrData, 'PNG', pageWidth - 33, 28, 22, 22);
+      doc.setFontSize(6.1);
+      doc.textWithLink('Escanear para validar en SAFE', pageWidth - 39, 53, { url: bundle.verificationUrl });
+
+      autoTable(doc, {
+        startY: 41,
+        body: [
+          ['Corte', bundle.codigo, 'Período de facturas', `${fechaDesde} al ${fechaHasta}`],
+          ['Estado', filters.estadoCobro || 'TODOS', 'Servicio', filters.tipoServicio || 'TODOS'],
+          ['Generado por', generatedBy, 'Emitido', generatedAt],
+          ['Búsqueda', search, 'Facturas incluidas', String(rows.length)]
+        ],
+        theme: 'grid',
+        styles: { fontSize: 6.6, cellPadding: 1.4, lineColor: [210, 220, 232], textColor: [35, 53, 78], overflow: 'linebreak' },
+        columnStyles: {
+          0: { cellWidth: 27, fontStyle: 'bold', fillColor: [242, 246, 251] },
+          1: { cellWidth: 67 },
+          2: { cellWidth: 32, fontStyle: 'bold', fillColor: [242, 246, 251] },
+          3: { cellWidth: contentWidth - 126 }
+        },
+        tableWidth: contentWidth,
+        margin: { left: marginLeft, right: marginRightWithQr }
+      });
+
+      let y = doc.lastAutoTable.finalY + 2.5;
+      doc.setFontSize(5.6);
+      doc.setTextColor(88, 104, 126);
+      doc.text(`Huella SHA-256 del corte guardado en SAFE: ${bundle.snapshotHash}`, marginLeft, y + 2);
+
+      const metricCards = [
+        ['FACTURAS / CLIENTES', `${summary.facturas || 0} / ${summary.clientes || 0}`],
+        ['TOTAL FACTURADO', this.formatCurrency(summary.totalFacturado)],
+        ['MULTAS DESCONTADAS', this.formatCurrency(summary.totalMultas)],
+        ['RETENCIÓN CALCULADA', this.formatCurrency(summary.retencionCalculada)],
+        ['GARANTÍA ACUMULADA · COBRADAS', this.formatCurrency(summary.garantiaAcumulada)],
+        ['NETO CALCULADO / REGISTRADO', `${this.formatCurrency(summary.netoCalculado)} / ${this.formatCurrency(summary.netoACobrar)}`],
+        ['TOTAL PAGADO', this.formatCurrency(summary.totalPagado)],
+        ['SALDO PENDIENTE', this.formatCurrency(summary.saldoPendiente)],
+        ['SALDO VENCIDO', `${this.formatCurrency(summary.saldoVencido)} · ${summary.cantidadVencidas || 0} facturas`],
+        ['FACTURAS PARA REVISAR', `${summary.facturasParaRevisar || 0} · saldo ${this.formatCurrency(summary.saldoParaRevisar)}`],
+        ['FACTURAS CON NOTAS DIFERENTES', `${summary.facturasConNotasDiferentes || 0}`],
+        ['NETO GUARDADO DISTINTO AL CÁLCULO', `${summary.facturasConCalculoDiferente || 0} facturas · diferencia absoluta ${this.formatCurrency(summary.diferenciaNetoGuardado)}`],
+        ['COBROS INCONSISTENTES', `${summary.inconsistenciasCobro || 0}`],
+        ['FACTURAS SIN NOTA · SIN IMPORTE EN NOTA', `${summary.facturasSinNota || 0} · ${summary.facturasConNotaSinImporte || 0}`],
+        ['NOTAS SIN RESPALDO', `${summary.facturasSinRespaldo || 0} facturas · saldo ${this.formatCurrency(summary.saldoSinRespaldo)}`]
+      ];
+      autoTable(doc, {
+        startY: y + 4,
+        body: [
+          ...Array.from({ length: Math.ceil(metricCards.length / 3) }, (_, index) =>
+            metricCards.slice(index * 3, index * 3 + 3).map(([label, amount]) => `${label}\n${amount}`)
+          )
+        ],
+        theme: 'grid',
+        styles: { fontSize: 6.4, fontStyle: 'bold', cellPadding: 2, lineColor: [210, 220, 232], textColor: [23, 52, 95], fillColor: [247, 250, 253], overflow: 'linebreak' },
+        columnStyles: { 0: { cellWidth: contentWidth / 3 }, 1: { cellWidth: contentWidth / 3 }, 2: { cellWidth: contentWidth / 3 } },
+        tableWidth: contentWidth,
+        margin: { left: marginLeft, right: marginRightWithQr }
+      });
+
+      const tramos = Object.values(summary.tramosAntiguedad || {});
+      if (tramos.length) {
+        autoTable(doc, {
+          startY: doc.lastAutoTable.finalY + 3,
+          body: [['ANTIGÜEDAD DEL SALDO PENDIENTE · AL DÍA DEL CORTE']],
+          theme: 'plain',
+          styles: { fontSize: 7.2, fontStyle: 'bold', textColor: [23, 52, 95], cellPadding: 1.2 },
+          margin: { left: 10, right: 10 }
+        });
+        autoTable(doc, {
+          startY: doc.lastAutoTable.finalY,
+          head: [['Tramo de cobranza', 'Facturas', 'Saldo pendiente (Bs)']],
+          body: tramos.map((tramo) => [tramo.etiqueta, String(tramo.facturas || 0), this.formatCurrency(tramo.saldo)]),
+          theme: 'grid',
+          styles: { fontSize: 6.4, cellPadding: 1.4, lineColor: [210, 220, 232], textColor: [35, 53, 78] },
+          headStyles: { fillColor: [23, 52, 95], textColor: [255, 255, 255], fontStyle: 'bold' },
+          columnStyles: { 0: { cellWidth: 100 }, 1: { cellWidth: 28, halign: 'right' }, 2: { cellWidth: 38, halign: 'right', fontStyle: 'bold' } },
+          tableWidth: 166,
+          margin: { left: 10, right: 10 }
+        });
+      }
+
+      const clientRows = [];
+      (report.clientes || []).forEach((client) => {
+        const summaryCells = (row, label) => [
+          { content: label, styles: { fontStyle: 'bold' } },
+          String(row.facturas || 0),
+          this.formatCurrency(row.totalFacturado),
+          this.formatCurrency(row.totalMultas),
+          `${this.formatCurrency(row.retencionCalculada)} / ${this.formatCurrency(row.garantiaAcumulada)}`,
+          this.formatCurrency(row.totalPagado),
+          this.formatCurrency(row.saldoPendiente),
+          this.formatCurrency(row.saldoVencido),
+          this.formatCurrency(row.porVencerSaldo),
+          this.formatCurrency(row.vencido1a30Saldo),
+          this.formatCurrency(row.vencido31a60Saldo),
+          this.formatCurrency(row.vencido61a90Saldo),
+          this.formatCurrency(row.vencidoMas90Saldo),
+          this.formatCurrency(row.sinFechaSaldo),
+          `${row.sinNota || 0} · ${this.formatCurrency(row.sinNotaSaldo)}`,
+          `${row.facturasSinRespaldo || 0} · ${this.formatCurrency(row.saldoSinRespaldo)}`,
+          String(row.facturasConNotasDiferentes || 0),
+          String(row.inconsistenciasCobro || 0),
+          `${row.facturasConCalculoDiferente || 0} · ${this.formatCurrency(row.diferenciaNetoGuardado)}`
+        ];
+        clientRows.push(summaryCells(client, `${client.razonSocial || 'Sin razón social'} · ${client.subgrupos?.length || 0} subcuenta(s)`));
+        (client.subgrupos || []).forEach((subgrupo) => {
+          clientRows.push(summaryCells(subgrupo, `  NIT ${subgrupo.nit || '—'} · ${subgrupo.unidadCliente || 'Sin unidad asignada'}`));
+        });
+      });
+      clientRows.push([
+        { content: 'TOTAL GENERAL', styles: { fontStyle: 'bold' } }, String(summary.facturas || 0),
+        this.formatCurrency(summary.totalFacturado), this.formatCurrency(summary.totalMultas),
+        `${this.formatCurrency(summary.retencionCalculada)} / ${this.formatCurrency(summary.garantiaAcumulada)}`,
+        this.formatCurrency(summary.totalPagado),
+        this.formatCurrency(summary.saldoPendiente), this.formatCurrency(summary.saldoVencido),
+        this.formatCurrency(summary.tramosAntiguedad?.porVencer?.saldo),
+        this.formatCurrency(summary.tramosAntiguedad?.vencido1a30?.saldo),
+        this.formatCurrency(summary.tramosAntiguedad?.vencido31a60?.saldo),
+        this.formatCurrency(summary.tramosAntiguedad?.vencido61a90?.saldo),
+        this.formatCurrency(summary.tramosAntiguedad?.vencidoMas90?.saldo),
+        this.formatCurrency(summary.tramosAntiguedad?.sinFecha?.saldo),
+        `${summary.facturasSinNota || 0} · ${this.formatCurrency(summary.saldoSinNota)}`,
+        `${summary.facturasSinRespaldo || 0} · ${this.formatCurrency(summary.saldoSinRespaldo)}`,
+        String(summary.facturasConNotasDiferentes || 0),
+        String(summary.inconsistenciasCobro || 0),
+        `${summary.facturasConCalculoDiferente || 0} · ${this.formatCurrency(summary.diferenciaNetoGuardado)}`
+      ]);
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 3,
+        body: [['SALDOS POR CLIENTE · razón social con subcuentas por NIT/unidad; no sumar los dos niveles']],
+        theme: 'plain',
+        styles: { fontSize: 7.2, fontStyle: 'bold', textColor: [23, 52, 95], cellPadding: 1.2 },
+        margin: { left: 10, right: 10 }
+      });
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY,
+        head: [['Cliente / subcuenta', 'Facturas', 'Facturado', 'Multas', 'Retención calc. / garantía cobrada', 'Pagado', 'Saldo', 'Vencido', 'Por vencer', '1–30 d', '31–60 d', '61–90 d', '>90 d', 'Sin fecha', 'Sin nota · n/Bs', 'Sin respaldo · n/Bs', 'Notas difieren · n', 'Cobro inconsistente · n', 'Neto difiere · n/Bs (abs.)']],
+        body: clientRows.length ? clientRows : [['Sin clientes', '0', ...Array(12).fill(this.formatCurrency(0)), '0 · Bs 0,00', '0 · Bs 0,00', '0', '0', '0 · Bs 0,00']],
+        theme: 'grid',
+        styles: { fontSize: 5.4, cellPadding: 1, lineColor: [210, 220, 232], textColor: [35, 53, 78], overflow: 'linebreak', valign: 'middle' },
+        headStyles: { fillColor: [23, 52, 95], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 5.2 },
+        alternateRowStyles: { fillColor: [248, 250, 253] },
+        columnStyles: {
+          0: { cellWidth: 42 }, 1: { cellWidth: 12, halign: 'right' }, 2: { cellWidth: 17, halign: 'right' },
+          3: { cellWidth: 15, halign: 'right' }, 4: { cellWidth: 18, halign: 'right' },
+          5: { cellWidth: 18, halign: 'right' }, 6: { cellWidth: 18, halign: 'right', fontStyle: 'bold' },
+          7: { cellWidth: 18, halign: 'right' }, 8: { cellWidth: 16, halign: 'right' },
+          9: { cellWidth: 14, halign: 'right' }, 10: { cellWidth: 14, halign: 'right' },
+          11: { cellWidth: 14, halign: 'right' }, 12: { cellWidth: 14, halign: 'right' }, 13: { cellWidth: 14, halign: 'right' },
+          14: { cellWidth: 19, halign: 'right' }, 15: { cellWidth: 21, halign: 'right' },
+          16: { cellWidth: 12, halign: 'right' }, 17: { cellWidth: 14, halign: 'right' }, 18: { cellWidth: 21, halign: 'right' }
+        },
+        margin: { left: 10, right: 10 },
+        rowPageBreak: 'avoid'
+      });
+
+      const groupedDetailRows = [];
+      let previousCompany = '';
+      let previousSubaccount = '';
+      rows.forEach((invoice) => {
+        const company = String(invoice.razonSocial || 'Sin razón social');
+        const companyKey = this.normalizeText(company);
+        const subaccount = `${invoice.nit || 'Sin NIT'} · ${invoice.unidadCliente || 'Sin unidad asignada'}`;
+        const subaccountKey = `${companyKey}|${this.normalizeText(subaccount)}`;
+        if (companyKey !== previousCompany) {
+          groupedDetailRows.push([{ content: company.toUpperCase(), colSpan: 14, styles: { fillColor: [229, 237, 247], textColor: [23, 52, 95], fontStyle: 'bold' } }]);
+          previousCompany = companyKey;
+          previousSubaccount = '';
+        }
+        if (subaccountKey !== previousSubaccount) {
+          groupedDetailRows.push([{ content: `Subcuenta · ${subaccount}`, colSpan: 14, styles: { fillColor: [244, 247, 251], textColor: [61, 82, 111], fontStyle: 'bold' } }]);
+          previousSubaccount = subaccountKey;
+        }
+
+        const notaComparison = invoice.diferenciaNotasFactura == null
+          ? (invoice.notas?.length ? 'Notas sin todos los importes para comparar' : '')
+          : (invoice.notasCoincidenFactura
+            ? `Total de notas ${this.formatCurrency(invoice.importeNotasTotal)} · coincide con factura`
+            : `Total de notas ${this.formatCurrency(invoice.importeNotasTotal)} · diferencia ${this.formatCurrency(invoice.diferenciaNotasFactura)} frente a factura`);
+        const support = [
+          ...(invoice.notas || []).map((nota) => {
+            return `Nota ${nota.numero || '—'} · ${this.formatNoteDate(nota.fecha)} · vence ${this.formatNoteDate(nota.fechaLimitePago)} · ${nota.importe == null ? 'sin importe' : this.formatCurrency(nota.importe)}${nota.documentos?.length ? ` · Respaldo: ${nota.documentos.join(', ')}` : ' · SIN RESPALDO'}`;
+          }),
+          ...(notaComparison ? [notaComparison] : []),
+          ...(invoice.multa > 0 ? [`Multa ${invoice.multaDetalle?.numero ? `N.º ${invoice.multaDetalle.numero} · ` : ''}${this.formatCurrency(invoice.multa)}${invoice.multaDetalle?.fecha ? ` · ${this.formatNoteDate(invoice.multaDetalle.fecha)}` : ''}${invoice.multaDetalle?.documento ? ` · Respaldo: ${invoice.multaDetalle.documento}` : ''}`] : []),
+          ...(invoice.calculoDifiere ? [`ALERTA · neto registrado ${this.formatCurrency(invoice.netoACobrar)} vs cálculo actual ${this.formatCurrency(invoice.netoCalculado)}`] : []),
+          ...(invoice.pagos || []).map((pago) => `Pago ${pago.numero || '—'} · ${this.formatNoteDate(pago.fecha)} · ${this.formatCurrency(pago.importe)}${pago.registradoAt ? ` · registrado ${pago.registradoAt}` : ''}${pago.registradoPorNombre ? ` · por ${pago.registradoPorNombre}` : ''}${pago.registradoPorUserId ? ` · usuario ID ${pago.registradoPorUserId}` : ''}`),
+          ...(invoice.numeroDocumentoCobro ? [`Imputación ${invoice.numeroDocumentoCobro} · ${this.formatNoteDate(invoice.fechaDocumentoCobro)}`] : [])
+        ].join('\n') || 'Sin nota ni pago';
+        const collectionStatus = invoice.estadoReporte === 'VENCIDO' ? 'VENCIDO' : (invoice.estadoCobro || 'PENDIENTE');
+        const alertLabels = {
+          SIN_NOTA: 'Falta nota',
+          SIN_RESPALDO_DOCUMENTAL: 'Falta respaldo documental',
+          NOTA_SIN_IMPORTE: 'Nota sin importe',
+          NOTA_DIFIERE_DE_FACTURA: 'Nota difiere de factura',
+          CALCULO_DIFIERE: 'Neto guardado difiere del cálculo',
+          INCONSISTENCIA_DE_COBRO: 'Revisar cobro'
+        };
+        const alerts = (invoice.observaciones || []).map((alert) => alertLabels[alert] || alert);
+        const status = `${collectionStatus}${invoice.estadoFiscal ? `\nFiscal: ${invoice.estadoFiscal}` : ''}${alerts.length ? `\n${alerts.join(' · ')}` : ''}`;
+        groupedDetailRows.push([
+          this.formatNoteDate(invoice.fechaFactura),
+          invoice.numeroFactura || '—',
+          `${invoice.razonSocial || '—'}\nNIT ${invoice.nit || '—'} · ${invoice.unidadCliente || 'Sin unidad asignada'}`,
+          (invoice.tiposServicio || []).join(' / '),
+          this.formatCurrency(invoice.totalFactura),
+          this.formatCurrency(invoice.multa),
+          `${Number(invoice.retencionPorcentaje || 0).toLocaleString('es-BO')}%\n${this.formatCurrency(invoice.retencion)}`,
+          this.formatCurrency(invoice.netoCalculado),
+          this.formatCurrency(invoice.netoACobrar),
+          this.formatCurrency(invoice.pagado),
+          this.formatCurrency(invoice.saldoPendiente),
+          this.formatNoteDate(invoice.fechaVencimiento),
+          status,
+          support
+        ]);
+      });
+
+      autoTable(doc, {
+        startY: doc.lastAutoTable.finalY + 3,
+        head: [['Fecha', 'N.º factura', 'Cliente / NIT', 'Tipo', 'Facturado (Bs)', 'Multa (Bs)', 'Retención % / Bs', 'Neto calc. (Bs)', 'Neto registrado (Bs)', 'Pagado (Bs)', 'Saldo (Bs)', 'Vence', 'Estado', 'Notas, pagos, multa y documento con imputación']],
+        body: groupedDetailRows.length ? groupedDetailRows : [['—', '—', 'Sin facturas para estos filtros', '—', '0,00', '0,00', '0% / 0,00', '0,00', '0,00', '0,00', '0,00', '—', '—', '—']],
+        theme: 'grid',
+        styles: { fontSize: 5.6, cellPadding: 1, lineColor: [210, 220, 232], textColor: [35, 53, 78], overflow: 'linebreak', valign: 'middle' },
+        headStyles: { fillColor: [23, 52, 95], textColor: [255, 255, 255], fontStyle: 'bold', fontSize: 5.5 },
+        alternateRowStyles: { fillColor: [248, 250, 253] },
+        columnStyles: {
+          0: { cellWidth: 14 }, 1: { cellWidth: 17, fontStyle: 'bold' }, 2: { cellWidth: 49 }, 3: { cellWidth: 16 },
+          4: { cellWidth: 18, halign: 'right' }, 5: { cellWidth: 15, halign: 'right' }, 6: { cellWidth: 19, halign: 'right' },
+          7: { cellWidth: 17, halign: 'right' }, 8: { cellWidth: 17, halign: 'right' }, 9: { cellWidth: 17, halign: 'right' },
+          10: { cellWidth: 17, halign: 'right', fontStyle: 'bold' }, 11: { cellWidth: 14 }, 12: { cellWidth: 18, fontStyle: 'bold' }, 13: { cellWidth: 76 }
+        },
+        margin: { left: 10, right: 10 },
+        rowPageBreak: 'avoid'
+      });
+
+      const pageCount = doc.internal.getNumberOfPages();
+      for (let page = 1; page <= pageCount; page += 1) {
+        doc.setPage(page);
+        doc.setDrawColor(210, 220, 232);
+        doc.line(10, pageHeight - 11, pageWidth - 10, pageHeight - 11);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.3);
+        doc.setTextColor(88, 104, 126);
+        doc.text(`Corte ${bundle.codigo} · SAFE · ${generatedBy}`, 10, pageHeight - 6);
+        doc.text(`Página ${page} de ${pageCount}`, pageWidth - 10, pageHeight - 6, { align: 'right' });
+      }
+
+      doc.save(`tesoreria-cuentas-por-cobrar-${bundle.codigo.toLowerCase()}.pdf`);
+    },
+    async generarReporteTesoreria() {
+      if (this.tesoreriaLoading) return;
+      const importeFactura = this.parseImporteContrato(this.filters.importeFactura);
+      if (this.filters.importeFactura && importeFactura === null) {
+        this.tesoreriaError = 'Ingresa un importe válido con hasta dos decimales en el filtro superior.';
+        return;
+      }
+      this.tesoreriaLoading = true;
+      this.tesoreriaError = '';
+
+      try {
+        const payload = {
+          ...this.tesoreriaFilters,
+          buscar: this.searchTerm || null,
+          numeroFactura: this.filters.numeroFactura || null,
+          importeFactura: importeFactura === null || importeFactura === undefined ? null : Number(importeFactura).toFixed(2)
+        };
+        const bundle = await this.$admin.$post('ventas/reportes/servicios-contrato/tesoreria', payload);
+        this.tesoreriaLastReport = {
+          codigo: bundle.codigo,
+          verificationUrl: bundle.verificationUrl,
+          reporte: { resumen: bundle?.reporte?.resumen || {} }
+        };
+        await this.buildTreasuryPdf(bundle);
+        this.$toast?.success?.(`Corte ${bundle.codigo} generado y registrado para verificación.`);
+      } catch (error) {
+        const data = error?.response?.data || {};
+        const fieldError = Object.values(data.errors || {})[0]?.[0];
+        this.tesoreriaError = fieldError || data.message || 'No se pudo generar el reporte de Tesorería.';
+      } finally {
+        this.tesoreriaLoading = false;
+      }
+    },
     clearSearch() {
       this.searchTerm = '';
       this.filters.numeroFactura = '';
@@ -2183,6 +2590,105 @@ export default {
   flex-wrap: wrap;
   gap: 0.75rem;
   justify-content: flex-end;
+}
+
+.treasury-report-card {
+  margin-top: 1.1rem;
+  padding: 1rem 1.1rem;
+  border: 1px solid #d8e7e9;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #f4fbfa 0%, #ffffff 68%);
+  box-shadow: 0 10px 24px rgba(12, 91, 96, 0.05);
+}
+
+.treasury-report-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.treasury-report-heading h3 {
+  margin: 0;
+  color: #17345f;
+  font-size: 1.15rem;
+  font-weight: 850;
+}
+
+.treasury-report-heading p:last-child {
+  margin: 0.25rem 0 0;
+  color: #66778f;
+  font-size: 0.82rem;
+}
+
+.treasury-report-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #c7e7e2;
+  border-radius: 999px;
+  background: #e9f8f5;
+  color: #087f83;
+  font-size: 0.75rem;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.treasury-report-toolbar {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.9fr) minmax(150px, 0.9fr) minmax(170px, 1fr) minmax(155px, 0.9fr) auto;
+  align-items: end;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.treasury-report-button {
+  background: linear-gradient(135deg, #078d8d 0%, #08757d 100%);
+  box-shadow: 0 12px 22px rgba(8, 127, 131, 0.18);
+  white-space: nowrap;
+}
+
+.treasury-report-help {
+  margin: 0.65rem 0 0;
+  color: #71819a;
+  font-size: 0.75rem;
+}
+
+.treasury-report-error {
+  margin-top: 0.65rem;
+  padding: 0.65rem 0.8rem;
+  border: 1px solid #f1c8c8;
+  border-radius: 12px;
+  background: #fff5f5;
+  color: #a22b2b;
+  font-size: 0.82rem;
+}
+
+.treasury-report-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid #c9e9d8;
+  border-radius: 13px;
+  background: #f1fbf5;
+  color: #17613e;
+  font-size: 0.8rem;
+}
+
+.treasury-report-result div {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.treasury-report-result a {
+  color: #087f83;
+  font-weight: 800;
+  white-space: nowrap;
 }
 
 .service-btn {
@@ -3161,6 +3667,10 @@ export default {
     grid-column: 1 / -1;
     justify-content: flex-start;
   }
+
+  .treasury-report-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 1100px) {
@@ -3188,6 +3698,16 @@ export default {
 @media (max-width: 640px) {
   .service-summary-grid,
   .service-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .treasury-report-heading,
+  .treasury-report-result {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .treasury-report-toolbar {
     grid-template-columns: 1fr;
   }
 
