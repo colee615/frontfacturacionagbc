@@ -269,13 +269,19 @@
 
                         <div class="service-invoice-body">
                           <section class="service-invoice-panel">
-                            <h5>Importes</h5>
-                            <dl class="service-invoice-amounts">
-                              <div><dt>Facturado</dt><dd>{{ formatCurrency(invoice.totalFactura) }}</dd></div>
-                              <div><dt>Multa</dt><dd>{{ invoice.multaFactura && invoice.multaFactura.importe != null ? formatCurrency(invoice.multaFactura.importe) : '—' }}</dd></div>
-                              <div><dt>Sin retención</dt><dd>{{ formatCurrency(importes.totalSinRetencion) }}</dd></div>
-                              <div><dt>Retención ({{ formatPercent(importes.retencionPorcentaje) }})</dt><dd>{{ formatCurrency(importes.importeRetencion) }}</dd></div>
-                              <div class="service-invoice-net"><dt>Con retención</dt><dd>{{ formatCurrency(importes.totalConRetencion) }}</dd></div>
+                            <h5>Cálculo del cobro</h5>
+                            <dl class="service-invoice-amounts service-invoice-calculation">
+                              <div><dt>Total factura</dt><dd>{{ formatCurrency(importes.totalFactura) }}</dd></div>
+                              <div class="service-invoice-deduction">
+                                <dt>Multa <small>Se descuenta</small></dt>
+                                <dd>{{ importes.importeMulta > 0 ? '− ' + formatCurrency(importes.importeMulta) : formatCurrency(0) }}</dd>
+                              </div>
+                              <div class="service-invoice-subtotal"><dt>Subtotal después de multa</dt><dd>{{ formatCurrency(importes.totalSinRetencion) }}</dd></div>
+                              <div class="service-invoice-deduction">
+                                <dt>Retención de garantía <small>{{ formatPercent(importes.retencionPorcentaje) }} del total facturado</small></dt>
+                                <dd>{{ importes.importeRetencion > 0 ? '− ' + formatCurrency(importes.importeRetencion) : formatCurrency(0) }}</dd>
+                              </div>
+                              <div class="service-invoice-net"><dt>Importe neto a cobrar</dt><dd>{{ formatCurrency(importes.totalConRetencion) }}</dd></div>
                             </dl>
                           </section>
 
@@ -313,13 +319,19 @@
                           </section>
 
                           <section class="service-invoice-panel service-invoice-settlement">
-                            <h5>Cobro</h5>
+                            <h5>Pagos</h5>
                             <dl class="service-invoice-payment-values">
-                              <div><dt>Pagado</dt><dd>{{ pagado === null ? '—' : formatCurrency(pagado) }}</dd></div>
-                              <div :class="{ 'is-settled': saldo === 0 }"><dt>Saldo pendiente</dt><dd>{{ formatCurrency(saldo) }}</dd></div>
+                              <div><dt>Total pagado</dt><dd>{{ pagado === null ? formatCurrency(0) : formatCurrency(pagado) }}</dd></div>
+                              <div :class="{ 'is-settled': saldo === 0 }"><dt>Saldo por cobrar</dt><dd>{{ formatCurrency(saldo) }}</dd></div>
                             </dl>
+                            <p v-if="cobrada && !invoice.contratoCobro.numeroDocumento" class="service-invoice-next-step">
+                              <strong>Cobro completo.</strong> Falta registrar el documento con imputación.
+                            </p>
+                            <p v-else-if="!cobrada" class="service-invoice-payment-hint">
+                              Puedes registrar pagos parciales; el saldo baja hasta completar el importe neto.
+                            </p>
                             <dl v-if="cobrada && invoice.contratoCobro.numeroDocumento" class="service-cobro-documento">
-                              <dt>Con imputación</dt>
+                              <dt>Documento con imputación</dt>
                               <dd>
                                 <strong>{{ invoice.contratoCobro.numeroDocumento }}</strong>
                                 <small v-if="invoice.contratoCobro.fechaDocumento">{{ formatNoteDate(invoice.contratoCobro.fechaDocumento) }}</small>
@@ -335,7 +347,7 @@
                                   @click="abrirDocumentoCobro(invoice)"
                                 >
                                   <i :class="invoice.contratoCobro.numeroDocumento ? 'fas fa-pen' : 'fas fa-file-alt'" aria-hidden="true"></i>
-                                  {{ invoice.contratoCobro.numeroDocumento ? 'Editar con imputación' : 'Registrar con imputación' }}
+                                  {{ invoice.contratoCobro.numeroDocumento ? 'Editar documento' : 'Registrar documento con imputación' }}
                                 </button>
                               </template>
                               <button
@@ -2595,15 +2607,38 @@ export default {
   text-align: right;
 }
 
+.service-invoice-calculation dt small {
+  display: block;
+  margin-top: 0.05rem;
+  color: var(--safe-muted, #7182a0);
+  font-size: 0.67rem;
+  font-weight: 500;
+}
+
+.service-invoice-deduction dd {
+  color: #8a5a24;
+}
+
+.service-invoice-subtotal {
+  padding-top: 0.25rem;
+  border-top: 1px dashed var(--safe-line, #dfe7f4);
+}
+
 .service-invoice-net {
-  margin-top: 0.15rem;
-  padding-top: 0.35rem;
-  border-top: 1px solid var(--safe-line, #dfe7f4);
+  margin-top: 0.2rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  background: var(--safe-tint, #eef9f8);
 }
 
 .service-invoice-net dt {
   color: var(--safe-ink, #1c3563);
   font-weight: 700;
+}
+
+.service-invoice-net dd {
+  color: var(--safe-accent, #087f82);
+  font-size: 0.88rem;
 }
 
 .service-invoice-payment-values {
@@ -2650,6 +2685,24 @@ export default {
   gap: 0.15rem 0.5rem;
   text-align: right;
   font-size: 0.82rem;
+}
+
+.service-invoice-next-step,
+.service-invoice-payment-hint {
+  margin: 0.5rem 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+}
+
+.service-invoice-next-step {
+  padding: 0.45rem 0.55rem;
+  border-radius: 8px;
+  background: #fff7e8;
+  color: #80520b;
+}
+
+.service-invoice-payment-hint {
+  color: var(--safe-muted, #7182a0);
 }
 
 .service-invoice-actions {
