@@ -191,185 +191,174 @@
               </section>
 
               <div v-if="activeClient" ref="detalleFacturasBackdrop" class="service-modal-backdrop" @click.self="closeClientModal">
-                <div class="service-modal-card">
-                  <div class="service-table-head">
+                <section class="service-modal-card service-invoice-modal" role="dialog" aria-modal="true" aria-labelledby="service-invoice-modal-title">
+                  <header class="service-table-head service-invoice-modal-head">
                     <div>
-                      <h3>{{ activeClient.razonSocial || 'Sin raz&oacute;n social' }}<small v-if="activeClient.empresaCodigoCliente"> · {{ unidadClienteLabel(activeClient.empresaCodigoCliente) }}</small></h3>
+                      <h3 id="service-invoice-modal-title">{{ activeClient.razonSocial || 'Sin razón social' }}<small v-if="activeClient.empresaCodigoCliente"> · {{ unidadClienteLabel(activeClient.empresaCodigoCliente) }}</small></h3>
                       <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ detailLoading ? activeClient.cantidadVentas : activeInvoices.length }} factura(s) de contrato.</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary" @click="closeClientModal">
                       Cerrar
                     </button>
-                  </div>
+                  </header>
 
-                  <p v-if="!puedeGestionarNotasYCobros" class="service-cobro-hint">
-                    Se requiere permiso para gestionar retenciones, notas, pagos y documentos de cobro.
-                  </p>
-                  <section class="service-retention-panel">
-                    <div>
-                      <strong>Retención de garantía</strong>
-                      <small>El porcentaje se aplica al total facturado y queda fijado al registrar el primer pago. Usa 0% si no corresponde.</small>
+                  <div class="service-invoice-modal-body">
+                    <p v-if="!puedeGestionarNotasYCobros" class="service-cobro-hint">
+                      Se requiere permiso para gestionar retenciones, notas, pagos y documentos de cobro.
+                    </p>
+                    <section class="service-retention-panel">
+                      <div>
+                        <strong>Retención de garantía</strong>
+                        <small>El porcentaje se aplica al total facturado y queda fijado al registrar el primer pago. Usa 0% si no corresponde.</small>
+                      </div>
+                      <label class="service-field service-retention-input">
+                        <span>Porcentaje</span>
+                        <input v-model.trim="retencionForm.porcentaje" type="number" min="0" max="100" step="0.01" placeholder="0" :disabled="!puedeGestionarNotasYCobros || detailLoading || retencionSaving" />
+                      </label>
+                      <button type="button" class="service-btn service-btn-secondary" :disabled="!puedeGestionarNotasYCobros || detailLoading || retencionSaving || retencionForm.porcentaje === ''" @click="guardarRetencionCliente">
+                        {{ retencionSaving ? 'Guardando...' : 'Guardar retención' }}
+                      </button>
+                    </section>
+
+                    <section v-if="!detailLoading && activeClient.garantiasAnuales" class="service-retention-panel">
+                      <div>
+                        <strong>Garantía acumulada</strong>
+                        <small>Retenciones de facturas cobradas de todos los NIT y unidades de esta empresa.</small>
+                      </div>
+                      <label class="service-field service-retention-input">
+                        <span>Gestión de la factura</span>
+                        <select v-model.number="gestionGarantias">
+                          <option v-for="gestion in gestionesGarantias" :key="gestion" :value="gestion">{{ gestion }}</option>
+                        </select>
+                      </label>
+                      <div class="service-guarantee-amount">
+                        <strong>{{ formatCurrency(garantiaAnualSeleccionada.importeRetenido) }}</strong>
+                        <small>{{ garantiaAnualSeleccionada.cantidadFacturas }} {{ garantiaAnualSeleccionada.cantidadFacturas === 1 ? 'factura' : 'facturas' }} con garantía</small>
+                      </div>
+                    </section>
+
+                    <div class="service-collection-summary">
+                      <article><span>Total facturado</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalFactura) }}</strong></article>
+                      <article><span>Retención de las facturas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeRetencion) }}</strong></article>
+                      <article><span>Multas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeMultas) }}</strong></article>
+                      <article><span>A cobrar sin retención</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalSinRetencion) }}</strong></article>
+                      <article><span>A cobrar con retención</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalConRetencion) }}</strong></article>
+                      <article><span>Importe pagado</span><strong>{{ formatCurrency(activeClientCollectionSummary.importePagado) }}</strong></article>
+                      <article class="service-collection-total"><span>Saldo pendiente</span><strong>{{ formatCurrency(activeClientCollectionSummary.saldoPendiente) }}</strong></article>
                     </div>
-                    <label class="service-field service-retention-input">
-                      <span>Porcentaje</span>
-                      <input v-model.trim="retencionForm.porcentaje" type="number" min="0" max="100" step="0.01" placeholder="0" :disabled="!puedeGestionarNotasYCobros || detailLoading || retencionSaving" />
-                    </label>
-                    <button type="button" class="service-btn service-btn-secondary" :disabled="!puedeGestionarNotasYCobros || detailLoading || retencionSaving || retencionForm.porcentaje === ''" @click="guardarRetencionCliente">
-                      {{ retencionSaving ? 'Guardando...' : 'Guardar retención' }}
-                    </button>
-                  </section>
 
-                  <section v-if="!detailLoading && activeClient.garantiasAnuales" class="service-retention-panel">
-                    <div>
-                      <strong>Garantía acumulada</strong>
-                      <small>Retenciones de facturas cobradas de todos los NIT y unidades de esta empresa.</small>
-                    </div>
-                    <label class="service-field service-retention-input">
-                      <span>Gestión de la factura</span>
-                      <select v-model.number="gestionGarantias">
-                        <option v-for="gestion in gestionesGarantias" :key="gestion" :value="gestion">{{ gestion }}</option>
-                      </select>
-                    </label>
-                    <div class="service-guarantee-amount">
-                      <strong>{{ formatCurrency(garantiaAnualSeleccionada.importeRetenido) }}</strong>
-                      <small>{{ garantiaAnualSeleccionada.cantidadFacturas }} {{ garantiaAnualSeleccionada.cantidadFacturas === 1 ? 'factura' : 'facturas' }} con garantía</small>
-                    </div>
-                  </section>
+                    <p v-if="detailLoading" class="service-invoice-empty" role="status">Cargando facturas del cliente…</p>
+                    <p v-else-if="!activeInvoiceCards.length" class="service-invoice-empty" role="status">No hay facturas de contrato para este cliente con los filtros actuales.</p>
+                    <ul v-else class="service-invoice-list" aria-label="Facturas de contrato">
+                      <li v-for="{ invoice, importes, pagos, pagado, saldo, cobrada, editarNotas, bloqueoCobro } in activeInvoiceCards" :key="invoice.key" class="service-invoice-card">
+                        <header class="service-invoice-heading">
+                          <div>
+                            <h4>Factura {{ invoice.numeroFactura || 'sin número' }}</h4>
+                            <div class="service-invoice-reference">
+                              <span v-if="invoice.codigoOrden || invoice.codigoSeguimiento">{{ invoice.codigoOrden || invoice.codigoSeguimiento }}</span>
+                              <span v-if="invoice.nit">{{ invoice.nit === 'SIN NIT' ? 'Sin NIT' : 'NIT ' + invoice.nit }}</span>
+                              <span v-if="activeClientTieneFactor">{{ invoice.empresaCodigoCliente ? unidadClienteLabel(invoice.empresaCodigoCliente) : 'Sin unidad asignada' }}</span>
+                            </div>
+                          </div>
+                          <div class="service-invoice-status">
+                            <span :class="['service-note-status', claseEstadoCobro(invoice)]">{{ estadoCobroVisible(invoice) }}</span>
+                            <small v-if="invoice.contratoCobro.cobradoAt">{{ formatDateTime(invoice.contratoCobro.cobradoAt) }}</small>
+                          </div>
+                          <p v-if="invoice.detalles.length || invoice.servicios.length" class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') }}</p>
+                        </header>
 
-                  <div class="service-collection-summary">
-                    <article><span>Total facturado</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalFactura) }}</strong></article>
-                    <article><span>Retención de las facturas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeRetencion) }}</strong></article>
-                    <article><span>Multas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeMultas) }}</strong></article>
-                    <article><span>A cobrar sin retención</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalSinRetencion) }}</strong></article>
-                    <article><span>A cobrar con retención</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalConRetencion) }}</strong></article>
-                    <article><span>Importe pagado</span><strong>{{ formatCurrency(activeClientCollectionSummary.importePagado) }}</strong></article>
-                    <article class="service-collection-total"><span>Saldo pendiente</span><strong>{{ formatCurrency(activeClientCollectionSummary.saldoPendiente) }}</strong></article>
-                  </div>
+                        <div class="service-invoice-body">
+                          <section class="service-invoice-panel">
+                            <h5>Importes</h5>
+                            <dl class="service-invoice-amounts">
+                              <div><dt>Facturado</dt><dd>{{ formatCurrency(invoice.totalFactura) }}</dd></div>
+                              <div><dt>Multa</dt><dd>{{ invoice.multaFactura && invoice.multaFactura.importe != null ? formatCurrency(invoice.multaFactura.importe) : '—' }}</dd></div>
+                              <div><dt>Sin retención</dt><dd>{{ formatCurrency(importes.totalSinRetencion) }}</dd></div>
+                              <div><dt>Retención ({{ formatPercent(importes.retencionPorcentaje) }})</dt><dd>{{ formatCurrency(importes.importeRetencion) }}</dd></div>
+                              <div class="service-invoice-net"><dt>Con retención</dt><dd>{{ formatCurrency(importes.totalConRetencion) }}</dd></div>
+                            </dl>
+                          </section>
 
-                  <div class="service-table-wrap">
-                    <table class="service-table">
-                      <thead>
-                        <tr>
-                          <th>N&uacute;mero factura</th>
-                          <th>NIT</th>
-                          <th v-if="activeClientTieneFactor">Unidad / oficina</th>
-                          <th>Detalle</th>
-                          <th>Total factura</th>
-                          <th>Multa (Bs)</th>
-                          <th>Total sin retención</th>
-                          <th>Retención de garantía</th>
-                          <th>Total con retención</th>
-                          <th>Notas de cobranza</th>
-                          <th>Pagos</th>
-                          <th>Importe pagado</th>
-                          <th>Saldo pendiente</th>
-                          <th>Estado cobro</th>
-                          <th>Acci&oacute;n</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <tr v-if="detailLoading">
-                          <td :colspan="activeClientTieneFactor ? 15 : 14">Cargando detalle del cliente...</td>
-                        </tr>
-                        <tr v-else-if="!activeInvoices.length">
-                          <td :colspan="activeClientTieneFactor ? 15 : 14">No hay facturas de contrato para este cliente con los filtros actuales.</td>
-                        </tr>
-                        <tr v-for="invoice in activeInvoices" :key="`nota-${invoice.ventaId || invoice.numeroFactura}`">
-                          <td>
-                            <strong>{{ invoice.numeroFactura || 'Sin n&uacute;mero' }}</strong>
-                            <small class="service-invoice-reference">{{ invoice.codigoOrden || invoice.codigoSeguimiento || '' }}</small>
-                          </td>
-                          <td>{{ invoice.nit || '-' }}</td>
-                          <td v-if="activeClientTieneFactor">{{ invoice.empresaCodigoCliente ? unidadClienteLabel(invoice.empresaCodigoCliente) : 'Sin unidad asignada' }}</td>
-                          <td class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') || '-' }}</td>
-                          <td class="service-amount">{{ formatCurrency(invoice.totalFactura) }}</td>
-                          <td>{{ invoice.multaFactura && invoice.multaFactura.importe !== null && invoice.multaFactura.importe !== undefined ? formatCurrency(invoice.multaFactura.importe) : '-' }}</td>
-                          <td class="service-amount">{{ formatCurrency(desgloseCobroFactura(invoice).totalSinRetencion) }}</td>
-                          <td>
-                            <strong>{{ formatPercent(desgloseCobroFactura(invoice).retencionPorcentaje) }}</strong>
-                            <small>{{ formatCurrency(desgloseCobroFactura(invoice).importeRetencion) }}</small>
-                          </td>
-                          <td class="service-amount">{{ formatCurrency(desgloseCobroFactura(invoice).totalConRetencion) }}</td>
-                          <td class="service-invoice-notes">
-                            <span v-if="!invoice.notasFactura.length">Sin notas</span>
+                          <section class="service-invoice-panel">
+                            <div class="service-invoice-panel-head">
+                              <h5>Notas de cobranza</h5>
+                              <button
+                                v-if="editarNotas"
+                                type="button"
+                                class="service-btn service-btn-secondary service-invoice-small-button"
+                                :disabled="notaGuardandoVentaId !== null"
+                                @click="openNotaFacturaModal(invoice)"
+                              >
+                                <i class="fas fa-plus" aria-hidden="true"></i> Nueva nota
+                              </button>
+                            </div>
+                            <p v-if="!invoice.notasFactura.length" class="service-invoice-empty-note">Sin notas</p>
                             <div v-for="nota in invoice.notasFactura" :key="nota.id" class="service-invoice-note">
                               <div class="service-invoice-note-heading">
                                 <strong>{{ nota.numero ? 'Nota ' + nota.numero : 'Nota sin número' }}</strong>
-                                <strong v-if="nota.importe != null" class="service-amount">{{ formatCurrency(nota.importe) }}</strong>
+                                <strong v-if="nota.importe != null">{{ formatCurrency(nota.importe) }}</strong>
                               </div>
-                              <small v-if="nota.fecha">
-                                {{ formatNoteDate(nota.fecha) }} · Vence {{ formatNoteDate(fechaLimitePagoNota(nota)) }}
-                              </small>
+                              <small v-if="nota.fecha">{{ formatNoteDate(nota.fecha) }} · Vence {{ formatNoteDate(fechaLimitePagoNota(nota)) }}</small>
                               <small v-if="nota.multaImporte != null">Multa {{ formatCurrency(nota.multaImporte) }}</small>
-                              <button v-if="nota.documentos.length" type="button" class="service-note-link service-note-viewer-button" @click="abrirDocumentosNota(invoice, nota)">
-                                <i class="fas fa-file-alt"></i> Ver documentos ({{ nota.documentos.length }})
-                              </button>
-                              <div v-if="puedeModificarNotasFactura(invoice)" class="service-invoice-note-actions">
-                                <button type="button" class="service-btn service-btn-secondary" :disabled="notaGuardandoVentaId !== null" @click="openNotaFacturaModal(invoice, nota)">Editar</button>
-                                <button type="button" class="service-btn service-btn-secondary service-note-delete" :disabled="notaGuardandoVentaId !== null" @click="eliminarNotaFactura(invoice, nota)">Eliminar</button>
+                              <div class="service-invoice-note-actions">
+                                <button v-if="nota.documentos.length" type="button" class="service-note-link service-note-viewer-button" @click="abrirDocumentosNota(invoice, nota)">
+                                  <i class="fas fa-file-alt" aria-hidden="true"></i> Ver documentos ({{ nota.documentos.length }})
+                                </button>
+                                <template v-if="editarNotas">
+                                  <button type="button" class="service-btn service-btn-secondary service-invoice-small-button" :disabled="notaGuardandoVentaId !== null" @click="openNotaFacturaModal(invoice, nota)">Editar</button>
+                                  <button type="button" class="service-btn service-btn-secondary service-invoice-small-button service-note-delete" :disabled="notaGuardandoVentaId !== null" @click="eliminarNotaFactura(invoice, nota)">Eliminar</button>
+                                </template>
                               </div>
                             </div>
-                            <button
-                              v-if="puedeModificarNotasFactura(invoice)"
-                              type="button"
-                              class="service-btn service-btn-secondary service-btn-inline service-new-note"
-                              :disabled="notaGuardandoVentaId !== null"
-                              @click="openNotaFacturaModal(invoice)"
-                            >
-                              <i class="fas fa-plus"></i>
-                              Nueva nota
-                            </button>
-                          </td>
-                          <td>
-                            <button v-if="pagosFactura(invoice).length || facturaCobrada(invoice)" type="button" class="service-btn service-btn-secondary service-btn-inline" @click="openPagoFacturaModal(invoice)">
-                              Ver pagos<span v-if="pagosFactura(invoice).length">({{ pagosFactura(invoice).length }})</span>
-                            </button>
-                            <span v-else>-</span>
-                          </td>
-                          <td class="service-amount">{{ importePagadoFactura(invoice) === null ? '-' : formatCurrency(importePagadoFactura(invoice)) }}</td>
-                          <td>
-                            <span :class="['service-note-status', saldoPendienteFactura(invoice) === 0 ? 'service-note-status-match' : 'service-note-status-mismatch']">
-                              {{ formatCurrency(saldoPendienteFactura(invoice)) }}
-                            </span>
-                          </td>
-                          <td>
-                            <span :class="['service-note-status', claseEstadoCobro(invoice)]">
-                              {{ estadoCobroVisible(invoice) }}
-                            </span>
-                            <small v-if="invoice.contratoCobro && invoice.contratoCobro.cobradoAt">{{ formatDateTime(invoice.contratoCobro.cobradoAt) }}</small>
-                          </td>
-                          <td>
+                          </section>
+
+                          <section class="service-invoice-panel service-invoice-settlement">
+                            <h5>Cobro</h5>
+                            <dl class="service-invoice-payment-values">
+                              <div><dt>Pagado</dt><dd>{{ pagado === null ? '—' : formatCurrency(pagado) }}</dd></div>
+                              <div :class="{ 'is-settled': saldo === 0 }"><dt>Saldo pendiente</dt><dd>{{ formatCurrency(saldo) }}</dd></div>
+                            </dl>
+                            <dl v-if="cobrada && invoice.contratoCobro.numeroDocumento" class="service-cobro-documento">
+                              <dt>Con imputación</dt>
+                              <dd>
+                                <strong>{{ invoice.contratoCobro.numeroDocumento }}</strong>
+                                <small v-if="invoice.contratoCobro.fechaDocumento">{{ formatNoteDate(invoice.contratoCobro.fechaDocumento) }}</small>
+                              </dd>
+                            </dl>
                             <div class="service-invoice-actions">
-                              <template v-if="facturaCobrada(invoice)">
-                                <div v-if="invoice.contratoCobro.numeroDocumento" class="service-cobro-documento">
-                                  <strong>Con imputación · {{ invoice.contratoCobro.numeroDocumento }}</strong>
-                                  <small v-if="invoice.contratoCobro.fechaDocumento">{{ formatNoteDate(invoice.contratoCobro.fechaDocumento) }}</small>
-                                </div>
+                              <template v-if="cobrada">
                                 <button
                                   v-if="puedeGestionarNotasYCobros && invoice.ventaId"
                                   type="button"
-                                  class="service-btn service-btn-secondary service-btn-inline"
+                                  class="service-btn service-btn-inline"
+                                  :class="invoice.contratoCobro.numeroDocumento ? 'service-btn-secondary' : 'service-btn-primary'"
                                   @click="abrirDocumentoCobro(invoice)"
-                                >{{ invoice.contratoCobro.numeroDocumento ? 'Editar con imputación' : 'Registrar con imputación' }}</button>
+                                >
+                                  <i :class="invoice.contratoCobro.numeroDocumento ? 'fas fa-pen' : 'fas fa-file-alt'" aria-hidden="true"></i>
+                                  {{ invoice.contratoCobro.numeroDocumento ? 'Editar con imputación' : 'Registrar con imputación' }}
+                                </button>
                               </template>
                               <button
                                 v-else
                                 type="button"
                                 class="service-btn service-btn-primary service-btn-inline"
-                                :disabled="!puedeCobrarConforme(invoice) || cobrandoConformeVentaId === invoice.ventaId"
-                                :title="cobrarConformeBloqueo(invoice)"
+                                :disabled="!!bloqueoCobro || cobrandoConformeVentaId === invoice.ventaId"
+                                :title="bloqueoCobro"
                                 @click="openPagoFacturaModal(invoice)"
-                              >Registrar pago</button>
-                              <small v-if="puedeModificarNotasFactura(invoice) && invoice.notasFactura.length && !puedeCobrarConforme(invoice)" class="service-cobro-hint">
-                                {{ cobrarConformeBloqueo(invoice) }}
-                              </small>
+                              >
+                                <i class="fas fa-check" aria-hidden="true"></i> Registrar pago
+                              </button>
+                              <button v-if="pagos.length || cobrada" type="button" class="service-btn service-btn-secondary service-btn-inline" @click="openPagoFacturaModal(invoice)">
+                                Ver pagos{{ pagos.length ? ' (' + pagos.length + ')' : '' }}
+                              </button>
                             </div>
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
+                            <small v-if="editarNotas && invoice.notasFactura.length && bloqueoCobro" class="service-cobro-hint">{{ bloqueoCobro }}</small>
+                          </section>
+                        </div>
+                      </li>
+                    </ul>
                   </div>
-                </div>
+                </section>
               </div>
 
               <div v-if="notaFacturaModal" class="service-modal-backdrop service-note-backdrop" @click.self="closeNotaFacturaModal">
@@ -669,6 +658,7 @@ export default {
 
         if (!invoices.has(key)) {
           invoices.set(key, {
+            key,
             ventaId,
             numeroFactura: invoiceNumber,
             nit: row?.nit || '',
@@ -707,6 +697,18 @@ export default {
         (!numeroBuscado || this.normalizarNumeroFactura(invoice.numeroFactura) === numeroBuscado)
         && (importeFactura === null || this.roundMoney(invoice.totalFactura) === importeFactura)
       );
+    },
+    activeInvoiceCards() {
+      return this.activeInvoices.map((invoice) => ({
+        invoice,
+        importes: this.desgloseCobroFactura(invoice),
+        pagos: this.pagosFactura(invoice),
+        pagado: this.importePagadoFactura(invoice),
+        saldo: this.saldoPendienteFactura(invoice),
+        cobrada: this.facturaCobrada(invoice),
+        editarNotas: this.puedeModificarNotasFactura(invoice),
+        bloqueoCobro: this.cobrarConformeBloqueo(invoice)
+      }));
     },
     unidadClienteOpcionesModal() {
       return this.unidadClienteGrupos(
@@ -2381,15 +2383,47 @@ export default {
   box-shadow: 0 32px 60px rgba(14, 31, 60, 0.2);
 }
 
+.service-invoice-modal {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border-color: var(--safe-line, #dfe7f4);
+  background: var(--safe-surface, #fff);
+}
+
+.service-invoice-modal-head {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid var(--safe-line, #dfe7f4);
+}
+
+.service-invoice-modal-head > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.service-invoice-modal-head .service-btn {
+  flex-shrink: 0;
+}
+
+.service-invoice-modal-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1rem;
+}
+
 .service-retention-panel {
   display: flex;
   align-items: flex-end;
   gap: 0.8rem;
   padding: 0.9rem;
   margin: 0 0 0.8rem;
-  border: 1px solid #dce5f1;
+  border: 1px solid var(--safe-line, #dce5f1);
   border-radius: 14px;
-  background: #f7f9fc;
+  background: var(--safe-soft, #f7f9fc);
 }
 
 .service-retention-panel > div {
@@ -2429,36 +2463,207 @@ export default {
   flex-direction: column;
   gap: 0.35rem;
   padding: 0.8rem;
-  border: 1px solid #dfe7f4;
+  border: 1px solid var(--safe-line, #dfe7f4);
   border-radius: 12px;
-  background: #f9fbfe;
+  background: var(--safe-soft, #f9fbfe);
 }
 
 .service-collection-summary article span {
-  color: #7182a0;
+  color: var(--safe-muted, #7182a0);
   font-size: 0.74rem;
 }
 
 .service-collection-summary article strong {
-  color: #1c3563;
+  color: var(--safe-ink, #1c3563);
 }
 
 .service-collection-summary .service-collection-total {
-  background: #eef9f8;
-  border-color: #bfe6e2;
+  background: var(--safe-tint, #eef9f8);
+}
+
+.service-invoice-empty {
+  margin: 0;
+  padding: 1rem;
+  border: 1px solid var(--safe-line, #dfe7f4);
+  border-radius: 12px;
+  color: var(--safe-muted, #7182a0);
+}
+
+.service-invoice-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.service-invoice-card {
+  min-width: 0;
+  border: 1px solid var(--safe-line, #dfe7f4);
+  border-radius: 14px;
+  background: var(--safe-surface, #fff);
+  color: var(--safe-ink, #1c3563);
+  overflow-wrap: anywhere;
+}
+
+.service-invoice-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 0.35rem 0.75rem;
+  padding: 0.75rem 0.95rem;
+  border-bottom: 1px solid var(--safe-line, #dfe7f4);
+  border-radius: 13px 13px 0 0;
+  background: var(--safe-soft, #f7f9fc);
+}
+
+.service-invoice-heading h4 {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+
+.service-invoice-status {
+  display: grid;
+  justify-items: end;
+  gap: 0.25rem;
+  max-width: 11rem;
+  text-align: right;
+}
+
+.service-invoice-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 1.1fr);
+}
+
+.service-invoice-panel {
+  min-width: 0;
+  padding: 0.75rem 0.95rem;
+}
+
+.service-invoice-panel + .service-invoice-panel {
+  border-left: 1px solid var(--safe-line, #dfe7f4);
+}
+
+.service-invoice-panel h5 {
+  margin: 0 0 0.4rem;
+  font-size: 0.84rem;
+  font-weight: 750;
+}
+
+.service-invoice-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem 0.55rem;
+  margin-bottom: 0.4rem;
+}
+
+.service-invoice-panel-head h5 {
+  margin: 0;
+}
+
+.service-invoice-amounts,
+.service-invoice-payment-values {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.service-invoice-amounts > div,
+.service-cobro-documento {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.service-invoice-card dt {
+  color: var(--safe-muted, #66758b);
+  font-weight: 500;
+}
+
+.service-invoice-card dd {
+  margin: 0;
+  color: var(--safe-ink, #1c3563);
+  font-weight: 750;
+}
+
+.service-invoice-amounts dd {
+  text-align: right;
+}
+
+.service-invoice-net {
+  margin-top: 0.15rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--safe-line, #dfe7f4);
+}
+
+.service-invoice-net dt {
+  color: var(--safe-ink, #1c3563);
+  font-weight: 700;
+}
+
+.service-invoice-payment-values {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.service-invoice-payment-values > div {
+  padding: 0.5rem 0.6rem;
+  border-radius: 8px;
+  background: var(--safe-soft, #f7f9fc);
+}
+
+.service-invoice-payment-values .is-settled {
+  background: var(--safe-tint, #eef9f8);
+}
+
+.service-invoice-payment-values .is-settled dd {
+  color: var(--safe-accent, #087f82);
+}
+
+.service-invoice-payment-values dt,
+.service-cobro-documento > dt {
+  font-size: 0.74rem;
+}
+
+.service-invoice-payment-values dd {
+  font-size: 0.88rem;
+}
+
+.service-cobro-documento {
+  align-items: baseline;
+  margin: 0.5rem 0 0;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--safe-line, #dfe7f4);
+  border-radius: 8px;
+}
+
+.service-cobro-documento dd {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.5rem;
+  text-align: right;
+  font-size: 0.82rem;
 }
 
 .service-invoice-actions {
   display: flex;
-  min-width: 140px;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.35rem;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
 }
 
-.service-cobro-documento {
-  max-width: 190px;
-  overflow-wrap: anywhere;
+.service-invoice-actions .service-btn {
+  min-height: 36px;
+  font-size: 0.78rem;
+  text-align: left;
+  white-space: normal;
 }
 
 .service-cobro-hint,
@@ -2689,18 +2894,24 @@ export default {
   gap: 0.35rem;
 }
 
-.service-invoice-notes {
-  min-width: 16rem;
+.service-invoice-empty-note {
+  margin: 0.4rem 0 0;
+  color: var(--safe-muted, #66758b);
+  font-size: 0.82rem;
 }
 
 .service-invoice-note {
   display: grid;
   gap: 0.3rem;
-  padding: 0.5rem 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--safe-line, #dfe7f4);
+  border-radius: 8px;
+  background: var(--safe-soft, #f7f9fc);
+  font-size: 0.82rem;
 }
 
 .service-invoice-note + .service-invoice-note {
-  border-top: 1px solid #dce5f1;
+  margin-top: 0.45rem;
 }
 
 .service-invoice-note-heading,
@@ -2712,14 +2923,20 @@ export default {
 
 .service-invoice-note-heading {
   justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.service-invoice-note-actions {
+  align-items: center;
 }
 
 .service-invoice-note .service-note-link {
+  color: var(--safe-accent, #087f82);
+  font-size: 0.75rem;
   white-space: normal;
-  overflow-wrap: anywhere;
 }
 
-.service-invoice-note-actions .service-btn {
+.service-invoice-small-button {
   min-height: 30px;
   padding: 0 0.65rem;
   border-radius: 8px;
@@ -2728,11 +2945,6 @@ export default {
 
 .service-note-delete {
   color: #a02938;
-}
-
-.service-new-note {
-  display: flex;
-  margin-top: 0.35rem;
 }
 
 .service-note-current-documents {
@@ -2747,15 +2959,29 @@ export default {
 }
 
 .service-invoice-reference {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.65rem;
+  margin-top: 0.15rem;
+}
+
+.service-invoice-reference,
+.service-invoice-card small {
+  color: var(--safe-muted, #66758b);
+  font-size: 0.74rem;
+}
+
+.service-invoice-settlement .service-cobro-hint {
   display: block;
-  margin-top: 0.2rem;
-  color: #7182a0;
-  font-size: 0.72rem;
+  margin-top: 0.35rem;
+  color: #9c4b00;
 }
 
 .service-invoice-detail {
-  min-width: 200px;
-  max-width: 360px;
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--safe-ink, #2c426d);
+  font-size: 0.8rem;
   line-height: 1.45;
 }
 
@@ -2793,6 +3019,18 @@ export default {
   }
 }
 
+@media (max-width: 900px) {
+  .service-invoice-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .service-invoice-panel.service-invoice-settlement {
+    grid-column: 1 / -1;
+    border-top: 1px solid var(--safe-line, #dfe7f4);
+    border-left: 0;
+  }
+}
+
 @media (max-width: 640px) {
   .service-summary-grid,
   .service-toolbar {
@@ -2801,6 +3039,24 @@ export default {
 
   .service-modal-backdrop {
     padding: 0.7rem;
+  }
+
+  .service-invoice-modal-head,
+  .service-invoice-modal-body {
+    padding: 0.7rem;
+  }
+
+  .service-invoice-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .service-invoice-status {
+    max-width: 8.5rem;
+  }
+
+  .service-invoice-panel + .service-invoice-panel {
+    border-top: 1px solid var(--safe-line, #dfe7f4);
+    border-left: 0;
   }
 
   .service-note-fields-row {
