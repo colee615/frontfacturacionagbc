@@ -5,7 +5,7 @@
       <div slot="body" class="service-report-page">
         <div class="service-report-shell">
           <section class="service-hero-card">
-            <BasePageHeading title="Servicios contrato" icon="file" eyebrow="Reportes y control" description="Explora las ventas por cliente, NIT y razón social. Exporta el detalle cuando lo necesites." />
+            <BasePageHeading title="Servicios contrato y ECA" icon="file" eyebrow="Reportes y control" description="Consulta facturas de contratos y ECA agrupadas por cliente, NIT y razón social." />
 
             <form class="service-toolbar" @submit.prevent="aplicarFiltrosFacturas">
               <label class="service-field service-field-search">
@@ -19,7 +19,7 @@
               </label>
               <label class="service-field">
                 <span>Importe de factura (Bs)</span>
-                <input v-model.trim="filters.importeFactura" type="text" inputmode="decimal" maxlength="24" placeholder="4.621,00" />
+                <input v-model.trim="filters.importeFactura" type="text" inputmode="decimal" maxlength="24" placeholder="4.621,00" title="Acepta formatos como 4621,00, 4.621,00 o 4,621.00" />
               </label>
               <label class="service-field">
                 <span>M&aacute;ximo filas</span>
@@ -92,7 +92,7 @@
 
                 <div v-if="!filteredClients.length" class="service-empty-state">
                   <h3>Sin resultados</h3>
-                  <p>No encontramos servicios contrato para el texto o unidad de cliente buscados.</p>
+                  <p>No encontramos facturas de contratos o ECA para los criterios buscados.</p>
                 </div>
 
                 <div v-else class="service-table-wrap">
@@ -195,7 +195,7 @@
                   <header class="service-table-head service-invoice-modal-head">
                     <div>
                       <h3 id="service-invoice-modal-title">{{ activeClient.razonSocial || 'Sin razón social' }}<small v-if="activeClient.empresaCodigoCliente"> · {{ unidadClienteLabel(activeClient.empresaCodigoCliente) }}</small></h3>
-                      <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ detailLoading ? activeClient.cantidadVentas : activeInvoices.length }} factura(s) de contrato.</p>
+                      <p>NIT: {{ formatClientNit(activeClient) }} &middot; {{ detailLoading ? activeClient.cantidadVentas : activeInvoices.length }} factura(s) de contratos y ECA.</p>
                     </div>
                     <button type="button" class="service-btn service-btn-secondary" @click="closeClientModal">
                       Cerrar
@@ -203,10 +203,13 @@
                   </header>
 
                   <div class="service-invoice-modal-body">
-                    <p v-if="!puedeGestionarNotasYCobros" class="service-cobro-hint">
+                    <p v-if="activeClientHasEcaInvoices" class="service-cobro-hint">
+                      Las facturas ECA se incluyen en el reporte. La gestión de retenciones, notas y pagos de esta ventana aplica a facturas de contrato.
+                    </p>
+                    <p v-if="activeClientHasContractInvoices && !puedeGestionarNotasYCobros" class="service-cobro-hint">
                       Se requiere permiso para gestionar retenciones, notas, pagos y documentos de cobro.
                     </p>
-                    <section class="service-retention-panel">
+                    <section v-if="activeClientHasContractInvoices" class="service-retention-panel">
                       <div>
                         <strong>Retención de garantía</strong>
                         <small>El porcentaje se aplica al total facturado y queda fijado al registrar el primer pago. Usa 0% si no corresponde.</small>
@@ -220,7 +223,7 @@
                       </button>
                     </section>
 
-                    <section v-if="!detailLoading && activeClient.garantiasAnuales" class="service-retention-panel">
+                    <section v-if="activeClientHasContractInvoices && !detailLoading && activeClient.garantiasAnuales" class="service-retention-panel">
                       <div>
                         <strong>Garantía acumulada</strong>
                         <small>Retenciones de facturas cobradas de todos los NIT y unidades de esta empresa.</small>
@@ -237,7 +240,7 @@
                       </div>
                     </section>
 
-                    <div class="service-collection-summary">
+                    <div v-if="activeClientHasContractInvoices" class="service-collection-summary">
                       <article><span>Total facturado</span><strong>{{ formatCurrency(activeClientCollectionSummary.totalFactura) }}</strong></article>
                       <article><span>Retención de las facturas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeRetencion) }}</strong></article>
                       <article><span>Multas</span><strong>{{ formatCurrency(activeClientCollectionSummary.importeMultas) }}</strong></article>
@@ -248,26 +251,30 @@
                     </div>
 
                     <p v-if="detailLoading" class="service-invoice-empty" role="status">Cargando facturas del cliente…</p>
-                    <p v-else-if="!activeInvoiceCards.length" class="service-invoice-empty" role="status">No hay facturas de contrato para este cliente con los filtros actuales.</p>
-                    <ul v-else class="service-invoice-list" aria-label="Facturas de contrato">
+                    <p v-else-if="!activeInvoiceCards.length" class="service-invoice-empty" role="status">No hay facturas de contratos o ECA para este cliente con los filtros actuales.</p>
+                    <ul v-else class="service-invoice-list" aria-label="Facturas de contratos y ECA">
                       <li v-for="{ invoice, importes, pagos, pagado, saldo, cobrada, editarNotas, bloqueoCobro } in activeInvoiceCards" :key="invoice.key" class="service-invoice-card">
                         <header class="service-invoice-heading">
                           <div>
                             <h4>Factura {{ invoice.numeroFactura || 'sin número' }}</h4>
                             <div class="service-invoice-reference">
+                              <span :class="['service-service-type', invoice.tipoServicio === 'MIXTO' ? 'is-mixed' : invoice.tieneEca ? 'is-eca' : 'is-contract']">{{ invoice.tipoServicio === 'MIXTO' ? 'Contrato + ECA' : invoice.tieneEca ? 'ECA' : 'Contrato' }}</span>
                               <span v-if="invoice.codigoOrden || invoice.codigoSeguimiento">{{ invoice.codigoOrden || invoice.codigoSeguimiento }}</span>
                               <span v-if="invoice.nit">{{ invoice.nit === 'SIN NIT' ? 'Sin NIT' : 'NIT ' + invoice.nit }}</span>
                               <span v-if="activeClientTieneFactor">{{ invoice.empresaCodigoCliente ? unidadClienteLabel(invoice.empresaCodigoCliente) : 'Sin unidad asignada' }}</span>
                             </div>
                           </div>
                           <div class="service-invoice-status">
-                            <span :class="['service-note-status', claseEstadoCobro(invoice)]">{{ estadoCobroVisible(invoice) }}</span>
-                            <small v-if="invoice.contratoCobro.cobradoAt">{{ formatDateTime(invoice.contratoCobro.cobradoAt) }}</small>
+                            <template v-if="invoice.tieneContrato">
+                              <span :class="['service-note-status', claseEstadoCobro(invoice)]">{{ estadoCobroVisible(invoice) }}</span>
+                              <small v-if="invoice.contratoCobro.cobradoAt">{{ formatDateTime(invoice.contratoCobro.cobradoAt) }}</small>
+                            </template>
+                            <span v-else class="service-note-status service-note-status-empty">Solo consulta</span>
                           </div>
                           <p v-if="invoice.detalles.length || invoice.servicios.length" class="service-invoice-detail">{{ invoice.detalles.join(' · ') || invoice.servicios.join(' · ') }}</p>
                         </header>
 
-                        <div class="service-invoice-body">
+                        <div v-if="invoice.tieneContrato" class="service-invoice-body">
                           <section class="service-invoice-panel">
                             <h5>Cálculo del cobro</h5>
                             <dl class="service-invoice-amounts service-invoice-calculation">
@@ -367,6 +374,11 @@
                             <small v-if="editarNotas && invoice.notasFactura.length && bloqueoCobro" class="service-cobro-hint">{{ bloqueoCobro }}</small>
                           </section>
                         </div>
+                        <section v-else class="service-invoice-panel service-eca-notice">
+                          <h5>Factura ECA incluida en el reporte</h5>
+                          <p>Importe de factura: <strong>{{ formatCurrency(invoice.totalFactura) }}</strong></p>
+                          <p>Las notas, retenciones y pagos de esta ventana están habilitados para facturas de contrato.</p>
+                        </section>
                       </li>
                     </ul>
                   </div>
@@ -586,7 +598,7 @@ export default {
       load: false,
       error: '',
       modulo: 'Kardex',
-      page: 'Servicios contrato',
+      page: 'Servicios contrato y ECA',
       searchTerm: '',
       expandedCompanies: {},
       filters: { limite: 200, numeroFactura: '', importeFactura: '' },
@@ -689,15 +701,21 @@ export default {
             multaFactura: row?.multaFactura || null,
             contratoCobro: row?.contratoCobro || { estado: 'PENDIENTE' },
             detalles: [],
-            servicios: []
+            servicios: [],
+            tiposServicio: []
           });
         }
 
         const invoice = invoices.get(key);
         const descripcion = String(row?.descripcion || '').trim();
         const servicio = String(row?.servicio || '').trim();
+        const tipoServicio = String(row?.tipoServicio || '').trim().toUpperCase()
+          || (this.esServicioEca(`${servicio} ${descripcion}`)
+            ? 'ECA'
+            : (/contrat/i.test(`${servicio} ${descripcion}`) ? 'CONTRATO' : ''));
         if (descripcion && !invoice.detalles.includes(descripcion)) invoice.detalles.push(descripcion);
         if (servicio && !invoice.servicios.includes(servicio)) invoice.servicios.push(servicio);
+        if (tipoServicio && !invoice.tiposServicio.includes(tipoServicio)) invoice.tiposServicio.push(tipoServicio);
         if (!invoice.multaFactura && row?.multaFactura) invoice.multaFactura = row.multaFactura;
         if ((!invoice.contratoCobro || !invoice.contratoCobro.estado) && row?.contratoCobro) invoice.contratoCobro = row.contratoCobro;
         if (!invoice.empresaCodigoCliente && row?.empresaCodigoCliente) invoice.empresaCodigoCliente = row.empresaCodigoCliente;
@@ -705,10 +723,23 @@ export default {
 
       const { numeroFactura, importeFactura } = this.filtrosReporteAplicados;
       const numeroBuscado = this.normalizarNumeroFactura(numeroFactura);
-      return Array.from(invoices.values()).filter((invoice) =>
+      return Array.from(invoices.values()).map((invoice) => {
+        invoice.tieneContrato = invoice.tiposServicio.includes('CONTRATO') || invoice.tiposServicio.includes('MIXTO');
+        invoice.tieneEca = invoice.tiposServicio.includes('ECA') || invoice.tiposServicio.includes('MIXTO');
+        invoice.tipoServicio = invoice.tieneContrato && invoice.tieneEca
+          ? 'MIXTO'
+          : (invoice.tieneEca ? 'ECA' : 'CONTRATO');
+        return invoice;
+      }).filter((invoice) =>
         (!numeroBuscado || this.normalizarNumeroFactura(invoice.numeroFactura) === numeroBuscado)
         && (importeFactura === null || this.roundMoney(invoice.totalFactura) === importeFactura)
       );
+    },
+    activeClientHasContractInvoices() {
+      return this.activeInvoices.some((invoice) => invoice.tieneContrato);
+    },
+    activeClientHasEcaInvoices() {
+      return this.activeInvoices.some((invoice) => invoice.tieneEca);
     },
     activeInvoiceCards() {
       return this.activeInvoices.map((invoice) => ({
@@ -755,6 +786,7 @@ export default {
       };
 
       this.activeInvoices.forEach((invoice) => {
+        if (!invoice.tieneContrato) return;
         const amounts = this.desgloseCobroFactura(invoice);
         summary.totalFactura += amounts.totalFactura;
         summary.importeRetencion += amounts.importeRetencion;
@@ -955,15 +987,48 @@ export default {
       return /^\d+$/.test(numero) ? numero.replace(/^0+(?=\d)/, '') : numero;
     },
     parseImporteContrato(value) {
-      const text = String(value ?? '').trim().replace(/^(?:Bs\.?|BOB)\s*/i, '');
-      let normalized = text.replace(',', '.');
-      if (/^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/.test(text)) {
-        normalized = text.replace(/\./g, '').replace(',', '.');
-      } else if (!/^\d+(?:[,.]\d{1,2})?$/.test(text)) {
+      const text = String(value ?? '')
+        .trim()
+        .replace(/^(?:Bs\.?|BOB)\s*/i, '')
+        .replace(/[\s\u00a0]/g, '');
+      if (!text) return null;
+
+      let normalized = text;
+      const hasComma = text.includes(',');
+      const hasDot = text.includes('.');
+      if (hasComma && hasDot) {
+        if (text.lastIndexOf(',') > text.lastIndexOf('.')) {
+          if (!/^\d{1,3}(?:\.\d{3})*,\d{1,2}$/.test(text) && !/^\d+,\d{1,2}$/.test(text)) return null;
+          normalized = text.replace(/\./g, '').replace(',', '.');
+        } else {
+          if (!/^\d{1,3}(?:,\d{3})*\.\d{1,2}$/.test(text) && !/^\d+\.\d{1,2}$/.test(text)) return null;
+          normalized = text.replace(/,/g, '');
+        }
+      } else if (hasComma) {
+        if (/^\d{1,3}(?:,\d{3})+$/.test(text)) {
+          normalized = text.replace(/,/g, '');
+        } else if (/^\d+(?:,\d{1,2})?$/.test(text)) {
+          normalized = text.replace(',', '.');
+        } else {
+          return null;
+        }
+      } else if (hasDot) {
+        if (/^\d{1,3}(?:\.\d{3})+$/.test(text)) {
+          normalized = text.replace(/\./g, '');
+        } else if (!/^\d+(?:\.\d{1,2})?$/.test(text)) {
+          return null;
+        }
+      } else if (!/^\d+$/.test(text)) {
         return null;
       }
+
       const amount = Number(normalized);
-      return Number.isFinite(amount) && amount <= 9999999999.99 ? amount : null;
+      return Number.isFinite(amount) && amount >= 0 && amount <= 9999999999.99
+        ? Math.round((amount + Number.EPSILON) * 100) / 100
+        : null;
+    },
+    esServicioEca(value) {
+      return /\beca\b/i.test(this.normalizeText(value));
     },
     puedeModificarNotasFactura(invoice) {
       return this.puedeGestionarNotasYCobros && Boolean(invoice?.ventaId) && !this.facturaCobrada(invoice);
@@ -1336,13 +1401,13 @@ export default {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(15);
         doc.setTextColor(25, 55, 112);
-        doc.text('REPORTE DE SERVICIOS CONTRATO', pageWidth / 2, 35, { align: 'center' });
+        doc.text('REPORTE DE SERVICIOS CONTRATO Y ECA', pageWidth / 2, 35, { align: 'center' });
 
         autoTable(doc, {
           startY: 41,
           body: [[
             'Reporte:',
-            'Servicios contrato por cliente',
+            'Servicios contrato y ECA por cliente',
             'Generado por:',
             generatedBy
           ], [
@@ -1514,7 +1579,7 @@ export default {
               : [[
                 '-',
                 '-',
-                'No se encontraron detalles de contrato para este cliente.',
+                'No se encontraron detalles de contratos o ECA para este cliente.',
                 '-',
                 this.formatCurrency(0)
               ]],
@@ -1569,7 +1634,7 @@ export default {
         }
 
         this.drawPdfFooter(doc, generatedBy, generatedAt);
-        doc.save(`servicios-contrato-${fileSuffix}-${new Date().toISOString().slice(0, 10)}.pdf`);
+        doc.save(`servicios-contrato-eca-${fileSuffix}-${new Date().toISOString().slice(0, 10)}.pdf`);
     },
     async downloadContractReportPdf() {
       if (this.pdfLoading || !this.filteredClients.length) {
@@ -2036,7 +2101,7 @@ export default {
           clientes: Array.isArray(response?.clientes) ? response.clientes : []
         };
       } catch (err) {
-        this.error = err?.response?.data?.message || 'No se pudo consultar el consolidado de servicios contrato.';
+        this.error = err?.response?.data?.message || 'No se pudo consultar el consolidado de contratos y ECA.';
       } finally {
         this.load = false;
       }
@@ -2563,6 +2628,23 @@ export default {
   font-weight: 750;
 }
 
+.service-eca-notice {
+  margin: 0.75rem;
+  border: 1px solid #cce8df;
+  border-radius: 12px;
+  background: #f3fbf8;
+}
+
+.service-eca-notice p {
+  margin: 0.25rem 0;
+  color: var(--safe-muted, #66758b);
+}
+
+.service-eca-notice strong {
+  color: var(--safe-ink, #1c3563);
+  font-variant-numeric: tabular-nums;
+}
+
 .service-invoice-panel-head {
   display: flex;
   flex-wrap: wrap;
@@ -3016,6 +3098,31 @@ export default {
   flex-wrap: wrap;
   gap: 0.2rem 0.65rem;
   margin-top: 0.15rem;
+}
+
+.service-service-type {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid #cfe0fb;
+  border-radius: 999px;
+  background: #eff5ff;
+  color: #275ba6;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.service-service-type.is-eca {
+  border-color: #cce8df;
+  background: #eef9f4;
+  color: #187650;
+}
+
+.service-service-type.is-mixed {
+  border-color: #eadab0;
+  background: #fff8e7;
+  color: #8b6500;
 }
 
 .service-invoice-reference,
