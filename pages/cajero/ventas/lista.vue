@@ -5748,7 +5748,7 @@ export default {
             regional: this.regionalReporteFactura(factura, branch),
             fecha: String(factura?.fecha || '').trim(),
             numeroFactura,
-            cufd: String(factura?.cufd || '').trim(),
+            cuf: String(factura?.cuf || '').trim(),
             importe: Number(factura?.importe || 0),
             cajera: String(factura?.cajera || 'Sin usuario').trim(),
             medioPago: String(factura?.medioPago || 'SIN DATO').trim().toUpperCase(),
@@ -5849,7 +5849,7 @@ export default {
           }
           return invoiceNumber;
         };
-        const columnNames = ['Regional', 'Fecha', 'Nro. de factura', 'CUFD', 'Importe (Bs)', 'Cajera', 'Método de pago', 'Estado de factura'];
+        const columnNames = ['Regional', 'Fecha', 'Nro. de factura', 'CUF', 'Importe (Bs)', 'Cajera', 'Método de pago', 'Estado de factura'];
         const border = {
           top: { style: 'thin', color: { argb: 'FF6B7280' } },
           left: { style: 'thin', color: { argb: 'FF6B7280' } },
@@ -5866,7 +5866,7 @@ export default {
           { width: 28 },
           { width: 14 },
           { width: 19 },
-          { width: 50 },
+          { width: 55 },
           { width: 16 },
           { width: 30 },
           { width: 18 },
@@ -5931,7 +5931,7 @@ export default {
               invoice.regional,
               toExcelDate(invoice.fecha),
               invoiceNumberExcelValue(invoice.numeroFactura),
-              invoice.cufd || 'No disponible',
+              invoice.cuf || 'No disponible',
               invoice.importe,
               invoice.cajera,
               invoice.medioPago,
@@ -5977,7 +5977,7 @@ export default {
           { width: 28 },
           { width: 14 },
           { width: 19 },
-          { width: 50 },
+          { width: 55 },
           { width: 16 },
           { width: 30 },
           { width: 18 },
@@ -6028,7 +6028,7 @@ export default {
             invoice.regional,
             toExcelDate(invoice.fecha),
             invoiceNumberExcelValue(invoice.numeroFactura),
-            invoice.cufd || 'No disponible',
+            invoice.cuf || 'No disponible',
             invoice.importe,
             invoice.cajera,
             invoice.medioPago,
