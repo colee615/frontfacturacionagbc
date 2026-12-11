@@ -336,12 +336,12 @@
                               v-if="ventaActionKeys(venta).includes('retry_invoice')"
                               class="action-secondary-btn"
                               type="button"
-                              aria-label="Reintentar factura de la venta"
-                              title="Consultar SEFE y reintentar solo si la orden no existe"
+                              aria-label="Reemitir factura de la venta"
+                              title="Consultar SEFE y reemitir solo si la orden no existe"
                               @click="consultarQrVenta(venta, true)"
                             >
                               <i class="fas fa-file-invoice"></i>
-                              <span class="table-action-label">Reintentar factura</span>
+                              <span class="table-action-label">Reemitir</span>
                             </button>
                             <button
                               v-else-if="ventaActionKeys(venta).includes('view_qr')"
@@ -1432,6 +1432,9 @@ export default {
       const f = financialState(venta);
       return f.medioPago === 'QR';
     },
+    isCashPaymentVenta(venta) {
+      return financialState(venta).medioPago === 'EFECTIVO';
+    },
     isCardPaymentVenta(venta) {
       const medioPago = String(financialState(venta).medioPago || '').trim().toUpperCase();
       return medioPago.includes('TARJETA');
@@ -2507,7 +2510,7 @@ export default {
     },
     canRetryUncertainInvoice(venta) {
       return this.isCartVenta(venta)
-        && (this.isQrPaymentVenta(venta) || this.isCardPaymentVenta(venta))
+        && (this.isQrPaymentVenta(venta) || this.isCashPaymentVenta(venta))
         && String(venta?.estado_pago || '').trim().toLowerCase() === 'pagado'
         && this.normalizedEstadoEmision(venta) === 'EMISION_INCIERTA'
         && Boolean(venta?.status?.can_retry_uncertain_invoice);
@@ -2730,10 +2733,10 @@ export default {
       if (retryUncertainFiscalOrder) {
         const confirmation = await this.$swal.fire({
           icon: 'warning',
-          title: 'Verificar y reintentar factura',
+          title: 'Verificar y reemitir factura',
           text: 'SAFE consultará primero la misma orden en SEFE. Si encuentra una factura, la vinculará. Solo si SEFE confirma que no existe, enviará una vez la misma orden y el pago ya registrado. No se hará otro cobro.',
           showCancelButton: true,
-          confirmButtonText: 'Verificar y reintentar',
+          confirmButtonText: 'Verificar y reemitir',
           cancelButtonText: 'Cancelar',
           reverseButtons: true
         });
