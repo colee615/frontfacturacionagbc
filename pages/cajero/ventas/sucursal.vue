@@ -895,7 +895,7 @@ export default {
           const nombre = this.usuarioNombre(venta);
           const sectionKey = this.resolveSectionKey(venta);
           const total = Number(venta.total || 0);
-          const isContrato = this.isServicioContratoVenta(venta) && !this.isAnuladaVenta(venta) && financialState(venta).facturaVigente;
+          const isContrato = this.isServicioContratoVenta(venta) && !this.isAnuladaVenta(venta) && (financialState(venta).documentoEmitido ?? financialState(venta).facturaVigente);
 
         if (!map.has(id)) {
           map.set(id, {
@@ -991,7 +991,7 @@ export default {
           acc.ecaConfirmados += 1;
         }
 
-        if (sectionKey === 'qr_facturado' && this.countsTowardCollectedQrTotal(venta)) {
+        if (this.countsTowardCollectedQrTotal(venta)) {
           acc.totalQrConfirmado = addMoney(acc.totalQrConfirmado, total);
           acc.qrConfirmados += 1;
         }
@@ -1036,7 +1036,7 @@ export default {
     branchGlobalOverview() {
       return this.visibleVentas.reduce((acc, venta) => {
         const total = Number(venta.total || 0);
-        const isContrato = this.isServicioContratoVenta(venta) && !this.isAnuladaVenta(venta) && financialState(venta).facturaVigente;
+        const isContrato = this.isServicioContratoVenta(venta) && !this.isAnuladaVenta(venta) && (financialState(venta).documentoEmitido ?? financialState(venta).facturaVigente);
 
         if (isContrato) {
           acc.countContratos += 1;
@@ -1528,7 +1528,7 @@ export default {
     },
     countsTowardEcaTotal(venta) {
       const f = financialState(venta);
-      return f.categoria === 'ECA' && f.facturaVigente && !f.anulada;
+      return f.categoria === 'ECA' && (f.documentoEmitido ?? f.facturaVigente) && !f.anulada;
     },
     countsTowardCashTotal(venta) {
       const f = financialState(venta);
@@ -2110,6 +2110,15 @@ export default {
           label: 'ANULADA',
           pillClass: 'status-pill-dark',
           detailLines
+        };
+      }
+
+      if (financialState(venta).facturaEnContingencia) {
+        return {
+          key: 'CONTINGENCIA_CREADA',
+          label: 'EN CONTINGENCIA',
+          pillClass: 'status-pill-warning',
+          detailLines: ['Documento de contingencia creado · regularización fiscal pendiente']
         };
       }
 

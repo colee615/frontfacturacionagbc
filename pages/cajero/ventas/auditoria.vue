@@ -17,17 +17,18 @@
         <div class="scope"><span>{{ periodLabel }} · {{ regionLabel }} · BOB · {{ formatDate(report.generadoEn) }}</span><nuxt-link :to="{path:'/cajero/ventas/servicios',query:{fechaInicio:appliedFilters.fechaInicio,fechaFin:appliedFilters.fechaFin,codigoSucursal:appliedFilters.codigoSucursal}}">Comparar con servicios →</nuxt-link></div>
         <section class="metrics" aria-label="Totales del período">
           <article class="metric main"><span>Total vendido</span><strong>{{ money(summary.totalVendido) }}</strong><small>{{ summary.facturadas }} facturas incluidas</small></article>
+          <article class="metric"><span>En contingencia</span><strong>{{ money(summary.totalContingencia) }}</strong><small>{{ summary.cantidadContingencia }} facturas incluidas en el total</small></article>
           <article class="metric"><span>Efectivo facturado</span><strong>{{ money(summary.totalEfectivoFacturado) }}</strong><small>Aporta al total vendido</small></article>
-          <article class="metric"><span>QR facturado y pagado</span><strong>{{ money(summary.totalQrFacturado) }}</strong><small>Pago confirmado, factura vigente</small></article>
-          <article class="metric"><span>Tarjeta NFC facturada y pagada</span><strong>{{ money(summary.totalTarjetaFacturada) }}</strong><small>Pago confirmado, factura vigente</small></article>
+          <article class="metric"><span>QR confirmado</span><strong>{{ money(summary.totalQrFacturado) }}</strong><small>Incluye contingencias con documento</small></article>
+          <article class="metric"><span>Tarjeta NFC confirmada</span><strong>{{ money(summary.totalTarjetaFacturada) }}</strong><small>Incluye contingencias con documento</small></article>
           <article class="metric"><span>Facturas anuladas</span><strong>{{ money(summary.totalFacturasAnuladas) }}</strong><small>{{ summary.facturasAnuladas }} registros · excluidos</small></article>
         </section>
         <section class="audit-results">
           <nav class="tabs" aria-label="Desglose del reporte"><button v-for="tab in tabs" :key="tab.key" :class="{active:activeTab===tab.key}" :aria-pressed="activeTab===tab.key" @click="activeTab=tab.key">{{ tab.label }}</button></nav>
           <div class="table-wrap" v-if="activeTab!=='incidencias'">
-            <table><caption>{{ currentTabLabel }} · {{ periodLabel }} · {{ regionLabel }}</caption><thead><tr><th>{{ activeTab==='regionales' ? 'Regional / PV' : activeTab==='dias' ? 'Fecha' : 'Cajero / regional' }}</th><th>Facturas incluidas</th><th>Efectivo</th><th>QR confirmado</th><th>Tarjeta NFC</th><th>Total vendido</th><th>Anuladas (excluido)</th><th>Otros excluidos</th></tr></thead>
-              <tbody><tr v-for="(row,index) in tableRows" :key="index"><th scope="row">{{ rowLabel(row) }}</th><td>{{ row.facturadas }}</td><td>{{ money(row.totalEfectivoFacturado) }}</td><td>{{ money(row.totalQrFacturado) }}</td><td>{{ money(row.totalTarjetaFacturada) }}</td><td class="strong">{{ money(row.totalVendido) }}</td><td>{{ money(row.totalFacturasAnuladas) }}</td><td>{{ money(row.totalNoIncluido-row.totalFacturasAnuladas) }}</td></tr><tr v-if="!tableRows.length"><td colspan="8">Sin operaciones para estos filtros.</td></tr></tbody>
-              <tfoot><tr><th>Total</th><td>{{ summary.facturadas }}</td><td>{{ money(summary.totalEfectivoFacturado) }}</td><td>{{ money(summary.totalQrFacturado) }}</td><td>{{ money(summary.totalTarjetaFacturada) }}</td><td>{{ money(summary.totalVendido) }}</td><td>{{ money(summary.totalFacturasAnuladas) }}</td><td>{{ money(summary.totalNoIncluido-summary.totalFacturasAnuladas) }}</td></tr></tfoot></table>
+            <table><caption>{{ currentTabLabel }} · {{ periodLabel }} · {{ regionLabel }}</caption><thead><tr><th>{{ activeTab==='regionales' ? 'Regional / PV' : activeTab==='dias' ? 'Fecha' : 'Cajero / regional' }}</th><th>Facturas incluidas</th><th>Efectivo</th><th>QR confirmado</th><th>Tarjeta NFC</th><th>Total vendido</th><th>Contingencia incluida</th><th>Anuladas (excluido)</th><th>Otros excluidos</th></tr></thead>
+              <tbody><tr v-for="(row,index) in tableRows" :key="index"><th scope="row">{{ rowLabel(row) }}</th><td>{{ row.facturadas }}</td><td>{{ money(row.totalEfectivoFacturado) }}</td><td>{{ money(row.totalQrFacturado) }}</td><td>{{ money(row.totalTarjetaFacturada) }}</td><td class="strong">{{ money(row.totalVendido) }}</td><td>{{ money(row.totalContingencia) }}</td><td>{{ money(row.totalFacturasAnuladas) }}</td><td>{{ money(row.totalNoIncluido-row.totalFacturasAnuladas) }}</td></tr><tr v-if="!tableRows.length"><td colspan="9">Sin operaciones para estos filtros.</td></tr></tbody>
+              <tfoot><tr><th>Total</th><td>{{ summary.facturadas }}</td><td>{{ money(summary.totalEfectivoFacturado) }}</td><td>{{ money(summary.totalQrFacturado) }}</td><td>{{ money(summary.totalTarjetaFacturada) }}</td><td>{{ money(summary.totalVendido) }}</td><td>{{ money(summary.totalContingencia) }}</td><td>{{ money(summary.totalFacturasAnuladas) }}</td><td>{{ money(summary.totalNoIncluido-summary.totalFacturasAnuladas) }}</td></tr></tfoot></table>
           </div>
           <div v-else>
             <p class="table-note">Se muestran {{ report.incidencias.length }} de {{ report.meta.cantidadIncidencias }} operaciones observadas. {{ report.meta.incidenciasTruncadas ? 'El detalle está limitado; filtra por regional o por un período menor.' : '' }}</p>
@@ -125,14 +126,14 @@ export default {
       } catch(error){if(id===this.requestId)this.error=error.response?.data?.message || error.message || 'No se pudo cargar la auditoría.';}
       finally{if(id===this.requestId)this.loading=false;}
     },
-    exportRows(rows,label) { return rows.map(r=>[label(r),r.facturadas,r.totalEfectivoFacturado,r.totalQrFacturado,r.totalTarjetaFacturada,r.totalVendido,r.totalFacturasAnuladas,r.totalNoIncluido-r.totalFacturasAnuladas]); },
+    exportRows(rows,label) { return rows.map(r=>[label(r),r.facturadas,r.totalEfectivoFacturado,r.totalQrFacturado,r.totalTarjetaFacturada,r.totalVendido,r.totalFacturasAnuladas,r.totalNoIncluido-r.totalFacturasAnuladas,r.totalContingencia || 0]); },
     async exportExcel() {
       this.exporting=true;
       try {
         const ExcelJS=(await import('exceljs')).default;const {saveAs}=await import('file-saver');const workbook=new ExcelJS.Workbook();
         const criteria=workbook.addWorksheet('Criterios');criteria.addRows([['Auditoría financiera'],['Período',this.periodLabel],['Generado',this.report.generadoEn],['Criterio',this.report.meta.criterio],['Alcance',this.report.alcance],['Incidencias',this.report.meta.cantidadIncidencias],['Detalle limitado',this.report.meta.incidenciasTruncadas?'Sí':'No']]);criteria.columns=[{width:25},{width:110}];
         for(const [name,rows,label] of [['Regionales',this.report.sucursales,r=>this.branchName(r)],['Por día',this.report.porFecha,r=>r.fecha],['Por cajero',this.report.porUsuarios,r=>`${r.usuario?.nombre || 'Sin usuario'} / ${this.branchName(r.sucursal)}`]]) {
-          const sheet=workbook.addWorksheet(name);sheet.addRow([name,'Facturas incluidas','Efectivo','QR confirmado','Tarjeta NFC','Total vendido','Anuladas excluidas','Otros excluidos']);sheet.addRows(this.exportRows(rows,label));sheet.columns=[{width:48},...Array.from({length:7},()=>({width:22}))];sheet.getRow(1).font={bold:true};sheet.views=[{state:'frozen',ySplit:1}];for(let i=3;i<=8;i++)sheet.getColumn(i).numFmt='#,##0.00';
+          const sheet=workbook.addWorksheet(name);sheet.addRow([name,'Facturas incluidas','Efectivo','QR confirmado','Tarjeta NFC','Total vendido','Anuladas excluidas','Otros excluidos','En contingencia (incluida)']);sheet.addRows(this.exportRows(rows,label));sheet.columns=[{width:48},...Array.from({length:8},()=>({width:22}))];sheet.getRow(1).font={bold:true};sheet.views=[{state:'frozen',ySplit:1}];for(let i=3;i<=9;i++)sheet.getColumn(i).numFmt='#,##0.00';
         }
         const issues=workbook.addWorksheet('Incidencias');issues.addRow(['Factura','Orden','Fecha','Regional','Estado fiscal','Estado pago','Importe','Motivos']);this.report.incidencias.forEach(r=>issues.addRow([r.numeroFactura,r.codigoOrden,r.fecha,this.branchName(r.sucursal),r.financiero.estadoFiscal,r.financiero.estadoPago,r.total,r.motivos.map(this.reasonLabel).join('; ')]));issues.columns=Array.from({length:8},()=>({width:28}));issues.getColumn(7).numFmt='#,##0.00';
         saveAs(new Blob([await workbook.xlsx.writeBuffer()]),'auditoria-financiera.xlsx');
@@ -148,7 +149,7 @@ export default {
         const detailReport = await this.$admin.$get(`ventas/reportes/auditoria-financiera?${detailParams}`, { timeout:60000 });
         const invoices = Array.isArray(detailReport.facturas) ? detailReport.facturas : [];
         pdf.setFontSize(18);pdf.text('Auditoría financiera',14,18);pdf.setFontSize(10);pdf.text(`${this.periodLabel} · ${this.regionLabel} · BOB`,14,26);
-        autoTable(pdf,{startY:33,head:[['Regional / PV','Facturas','Efectivo','QR confirmado','Tarjeta NFC','Total vendido','Anuladas excluidas','Otros excluidos']],body:this.exportRows(this.report.sucursales,r=>this.branchName(r)).map(r=>r.map((v,i)=>i>1?this.money(v):v)),foot:[['Total',this.summary.facturadas,...['totalEfectivoFacturado','totalQrFacturado','totalTarjetaFacturada','totalVendido','totalFacturasAnuladas'].map(k=>this.money(this.summary[k])),this.money(this.summary.totalNoIncluido-this.summary.totalFacturasAnuladas)]],styles:{fontSize:8},headStyles:{fillColor:[0,117,125]}});
+        autoTable(pdf,{startY:33,head:[['Regional / PV','Facturas','Efectivo','QR confirmado','Tarjeta NFC','Total vendido','Anuladas excluidas','Otros excluidos','Contingencia incluida']],body:this.exportRows(this.report.sucursales,r=>this.branchName(r)).map(r=>r.map((v,i)=>i>1?this.money(v):v)),foot:[['Total',this.summary.facturadas,...['totalEfectivoFacturado','totalQrFacturado','totalTarjetaFacturada','totalVendido','totalFacturasAnuladas'].map(k=>this.money(this.summary[k])),this.money(this.summary.totalNoIncluido-this.summary.totalFacturasAnuladas),this.money(this.summary.totalContingencia)]],styles:{fontSize:8},headStyles:{fillColor:[0,117,125]}});
         let detailStartY=pdf.lastAutoTable.finalY+14;
         if(detailStartY>pdf.internal.pageSize.getHeight()-25){pdf.addPage();detailStartY=18;}
         pdf.setFontSize(11);pdf.text('Detalle de facturas incluidas',14,detailStartY);
@@ -157,10 +158,11 @@ export default {
           this.formatDate(row.fecha),
           row.usuario || 'Sin usuario',
           this.branchName(row.sucursal || {}),
+          row.facturaEnContingencia ? 'En contingencia' : 'Vigente',
           this.money(row.total)
         ]);
-        if(!invoiceRows.length)invoiceRows.push(['Sin facturas incluidas para este período','','','','']);
-        autoTable(pdf,{startY:detailStartY+4,head:[['N.º de factura','Fecha','Realizada por','Regional / PV','Total']],body:invoiceRows,foot:[['TOTAL','','','',this.money(this.summary.totalVendido)]],styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[0,117,125]},columnStyles:{0:{cellWidth:30},1:{cellWidth:34},2:{cellWidth:55},3:{cellWidth:55},4:{cellWidth:32}},showHead:'everyPage'});
+        if(!invoiceRows.length)invoiceRows.push(['Sin facturas incluidas para este período','','','','','']);
+        autoTable(pdf,{startY:detailStartY+4,head:[['N.º de factura','Fecha','Realizada por','Regional / PV','Estado','Total']],body:invoiceRows,foot:[['TOTAL','','','','',this.money(this.summary.totalVendido)]],styles:{fontSize:8,cellPadding:2},headStyles:{fillColor:[0,117,125]},columnStyles:{0:{cellWidth:30},1:{cellWidth:34},2:{cellWidth:50},3:{cellWidth:47},4:{cellWidth:34},5:{cellWidth:32}},showHead:'everyPage'});
         pdf.save(`auditoria-financiera-${this.periodKey}.pdf`);
       }catch(error){this.error='No se pudo exportar PDF: '+error.message;}finally{this.exporting=false;}
     }

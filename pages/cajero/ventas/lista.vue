@@ -201,7 +201,8 @@
                               <span class="metric-tag metric-tag-card">Tarj. {{ formatCurrency(item.totalTarjetaFacturada) }}</span>
                               <span class="metric-tag metric-tag-neutral">Ef {{ formatCurrency(item.totalEfectivoFacturado) }}</span>
                               <span v-if="item.totalEcaFacturado > 0" class="metric-tag metric-tag-warning">ECA {{ formatCurrency(item.totalEcaFacturado) }}</span>
-                              <span v-if="item.totalContratosNoSumados > 0" class="metric-tag metric-tag-contract">Cont {{ formatCurrency(item.totalContratosNoSumados) }}</span>
+                              <span v-if="item.totalContingencia > 0" class="metric-tag metric-tag-warning" title="Incluido en el total vendido">En contingencia {{ formatCurrency(item.totalContingencia) }}</span>
+                              <span v-if="item.totalContratosNoSumados > 0" class="metric-tag metric-tag-contract">Contratos {{ formatCurrency(item.totalContratosNoSumados) }}</span>
                             </div>
                           </div>
                         </td>
@@ -213,7 +214,8 @@
                               <span class="metric-tag metric-tag-card">Tarj. {{ item.tarjetaFacturadas }}</span>
                               <span class="metric-tag metric-tag-neutral">Ef {{ item.electronicasFacturadas }}</span>
                               <span v-if="item.ecaFacturadas > 0" class="metric-tag metric-tag-warning">ECA {{ item.ecaFacturadas }}</span>
-                              <span v-if="item.contratosNoSumados > 0" class="metric-tag metric-tag-contract">Cont {{ item.contratosNoSumados }}</span>
+                              <span v-if="item.cantidadContingencia > 0" class="metric-tag metric-tag-warning" title="Incluidas en las ventas">En contingencia {{ item.cantidadContingencia }}</span>
+                              <span v-if="item.contratosNoSumados > 0" class="metric-tag metric-tag-contract">Contratos {{ item.contratosNoSumados }}</span>
                             </div>
                           </div>
                         </td>
@@ -3112,11 +3114,11 @@ export default {
     },
     countsTowardPendingFacturaQrTotal(venta) {
       const f = financialState(venta);
-      return f.medioPago === 'QR' && f.pagoConfirmado && !f.facturaVigente && !f.anulada;
+      return f.medioPago === 'QR' && f.pagoConfirmado && !(f.documentoEmitido ?? f.facturaVigente) && !f.anulada;
     },
     countsTowardPendingFacturaCardTotal(venta) {
       const f = financialState(venta);
-      return this.isCardPaymentVenta(venta) && f.pagoConfirmado && !f.facturaVigente && !f.anulada;
+      return this.isCardPaymentVenta(venta) && f.pagoConfirmado && !(f.documentoEmitido ?? f.facturaVigente) && !f.anulada;
     },
     isContratoChannelVenta(venta) {
       const canalOperativo = String(
@@ -3248,7 +3250,7 @@ export default {
     },
     countsTowardEcaTotal(venta) {
       const f = financialState(venta);
-      return f.categoria === 'ECA' && f.facturaVigente && !f.anulada;
+      return f.categoria === 'ECA' && (f.documentoEmitido ?? f.facturaVigente) && !f.anulada;
     },
     calculateBranchTotalsFromVentas(ventas = []) {
       return ventas.reduce((acc, venta) => {
@@ -3532,6 +3534,7 @@ export default {
       const summedFields = [
         'cantidadVentas', 'ventasNetas', 'ventasFacturadasNetas', 'totalVendido', 'totalFacturado',
         'totalQrFacturado', 'totalTarjetaFacturada', 'totalEfectivoFacturado', 'totalEcaFacturado', 'totalContratosNoSumados',
+        'totalContingencia', 'cantidadContingencia',
         'totalQrPagadoPendienteFactura', 'totalTarjetaPorDetalle', 'totalTarjetaCancelado', 'totalTarjetaPendiente',
         'totalTarjetaPagadoPendienteFactura', 'facturadas', 'qrFacturadas', 'tarjetaFacturadas',
         'tarjetaCancelado', 'tarjetaPendiente', 'tarjetaPagadoPendienteFactura', 'ecaFacturadas',
@@ -3791,6 +3794,8 @@ export default {
         totalQrFacturado,
         totalTarjetaFacturada,
         totalEfectivoFacturado,
+        totalContingencia: Number(branchTotals?.totalContingencia || 0),
+        cantidadContingencia: Number(branchTotals?.cantidadContingencia || 0),
         totalEcaFacturado,
         totalContratosNoSumados,
         totalQrPagadoPendienteFactura,
@@ -4941,6 +4946,10 @@ export default {
         blocks.push({ text: `Anulado no sumado: ${this.formatCurrency(branch.totalFacturasAnuladas)}` });
       }
 
+      if (Number(branch.totalContingencia || 0) > 0) {
+        blocks.push({ text: `En contingencia (incluida): ${this.formatCurrency(branch.totalContingencia)}` });
+      }
+
       if (Number(branch.totalCartRechazadoDescartado || 0) > 0) {
         blocks.push({ text: `QR rechazado/desc.: ${this.formatCurrency(branch.totalCartRechazadoDescartado)}` });
       }
@@ -5469,6 +5478,7 @@ export default {
           { header: 'Total QR', key: 'total_qr_facturado', width: 16 },
           { header: 'Total tarjeta NFC', key: 'total_tarjeta_facturado', width: 18 },
           { header: 'Total efectivo', key: 'total_efectivo_facturado', width: 18 },
+          { header: 'Contingencia incluida', key: 'total_contingencia', width: 23 },
           { header: 'Total ECA', key: 'total_eca_facturado', width: 16 },
           { header: 'Contratos no sumados', key: 'total_contratos_no_sumados', width: 22 },
           { header: 'Ventas totales', key: 'ventas_totales', width: 14 },
@@ -5499,6 +5509,7 @@ export default {
             total_qr_facturado: Number(branch.totalQrFacturado || 0),
             total_tarjeta_facturado: Number(branch.totalTarjetaFacturada || 0),
             total_efectivo_facturado: Number(branch.totalEfectivoFacturado || 0),
+            total_contingencia: Number(branch.totalContingencia || 0),
             total_eca_facturado: Number(branch.totalEcaFacturado || 0),
             total_contratos_no_sumados: Number(branch.totalContratosNoSumados || 0),
             ventas_totales: Number(branch.facturadas || 0),
