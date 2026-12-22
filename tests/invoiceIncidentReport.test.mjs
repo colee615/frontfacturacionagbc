@@ -48,3 +48,21 @@ test('genera un reporte vacío explícito', () => {
   drawInvoiceIncidentTables(doc, autoTable, groupInvoiceIncidents([]), 'Regionales autorizadas', currency);
   assert.equal(doc.internal.getNumberOfPages(), 1);
 });
+
+test('genera el PDF cuando SEFE no pudo verificar algunas facturas', () => {
+  const report = groupInvoiceIncidents([
+    incident({ tipo: 'PENDIENTE', importeCentavos: 2500 }),
+    incident({ tipo: 'POR_VERIFICAR', importeCentavos: 1000, motivo: 'SEFE no está disponible' })
+  ]);
+  assert.equal(report.counts.POR_VERIFICAR, 1);
+  assert.equal(report.counts.PENDIENTE, 1);
+  assert.equal(report.totalCents, 3500);
+  const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+  drawInvoiceIncidentTables(doc, autoTable, report, 'Regionales autorizadas', currency);
+  assert.equal(Buffer.from(doc.output('arraybuffer')).subarray(0, 4).toString(), '%PDF');
+});
+
+test('identifica el campo inválido sin perder la referencia del registro', () => {
+  assert.throws(() => groupInvoiceIncidents([incident({ tipo: 'DESCONOCIDO' })]), /tipo de incidencia.*VFC-0000014581/);
+  assert.throws(() => groupInvoiceIncidents([incident({ importeCentavos: null })]), /importe en centavos.*VFC-0000014581/);
+});

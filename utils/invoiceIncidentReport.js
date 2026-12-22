@@ -17,9 +17,13 @@ export function groupInvoiceIncidents(rows, branchNames = new Map(), allowedBran
   const counts = { OBSERVADA: 0, RECHAZADA: 0, PENDIENTE: 0, POR_VERIFICAR: 0 };
   let totalCents = 0;
 
-  rows.forEach((row) => {
-    if (!row || !INCIDENT_TYPES.includes(row.tipo) || !Number.isSafeInteger(row.importeCentavos)) {
-      throw new Error('La respuesta contiene una incidencia con datos inválidos.');
+  rows.forEach((row, index) => {
+    const reference = row?.codigoOrden ? `orden ${String(row.codigoOrden).slice(0, 64)}` : `registro ${index + 1}`;
+    if (!row || !INCIDENT_TYPES.includes(row.tipo)) {
+      throw new Error(`El tipo de incidencia de ${reference} no es reconocido.`);
+    }
+    if (!Number.isSafeInteger(row.importeCentavos)) {
+      throw new Error(`El importe en centavos de ${reference} no es válido.`);
     }
     const branchKey = incidentBranchKey(row.codigoSucursal, row.puntoVenta);
     if (allowedBranches && (!branchKey || !allowedBranches.has(branchKey))) return;
