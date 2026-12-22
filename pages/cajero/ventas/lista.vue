@@ -79,6 +79,15 @@
                   <i class="fas fa-file-pdf"></i>
                   <span>{{ exportPdfLoading ? 'Generando PDF...' : 'Exportar PDF' }}</span>
                 </button>
+                <button
+                  type="button"
+                  class="toolbar-export-btn incident-report-btn"
+                  :disabled="load || exportIncidentPdfLoading"
+                  @click="downloadIncidentInvoicesPdf"
+                >
+                  <i class="fas fa-file-medical-alt"></i>
+                  <span>{{ exportIncidentPdfLoading ? 'Generando incidencias...' : 'PDF de incidencias' }}</span>
+                </button>
               </div>
             </div>
 
@@ -898,6 +907,8 @@
 
 <script>
 import { financialState, addMoney } from "~/utils/financial";
+import { groupInvoiceIncidents, incidentBranchKey, incidentDateLabel } from '~/utils/invoiceIncidentReport';
+import { drawInvoiceIncidentTables } from '~/utils/invoiceIncidentPdf';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import jsQR from 'jsqr';
@@ -913,6 +924,7 @@ export default {
       exportExcelLoading: false,
       exportInvoiceExcelLoading: false,
       exportPdfLoading: false,
+      exportIncidentPdfLoading: false,
       page: 'Reportes',
       modulo: 'Kardex',
       error: '',
@@ -920,6 +932,7 @@ export default {
       isSyncingFilters: false,
       searchTimer: null,
       activeLoadReportToken: 0,
+      loadedReportPeriod: '',
       branchVentasCache: {},
       pdfAssetCache: {},
       startDate: '',
@@ -3900,6 +3913,9 @@ export default {
     roundCurrency(value) {
       return Math.round(Number(value || 0) * 100) / 100;
     },
+    reportPeriodKey(start, end) {
+      return JSON.stringify([start, end, this.filters.codigoSucursal, this.filters.puntoVenta]);
+    },
     async loadReport() {
       const requestToken = this.activeLoadReportToken + 1;
       this.activeLoadReportToken = requestToken;
@@ -3910,6 +3926,7 @@ export default {
       try {
         const endDate = this.endDate || this.defaultToday();
         const startDate = this.startDate || endDate;
+        const periodKey = this.reportPeriodKey(startDate, endDate);
         const params = new URLSearchParams();
         if (startDate) {
           params.append('fechaInicio', startDate);
@@ -3968,6 +3985,7 @@ export default {
         }
 
         this.report = nextReport;
+        this.loadedReportPeriod = periodKey;
         this.branchTotalsByBranch = nextBranchTotals || {};
         this.syncRouteConciliationState();
         Promise.allSettled([
@@ -6106,6 +6124,103 @@ export default {
         this.exportInvoiceExcelLoading = false;
       }
     },
+    async downloadIncidentInvoicesPdf() {
+      if (this.exportIncidentPdfLoading) return;
+      const start = this.startDate;
+      const end = this.endDate;
+      if (!start || !end || start > end) {
+        this.$swal.fire({ icon: 'warning', title: 'Revisa las fechas', text: 'Selecciona un rango de fechas válido.' });
+        return;
+      }
+
+      this.exportIncidentPdfLoading = true;
+      this.$swal.fire({
+        title: 'Generando PDF de incidencias',
+        text: 'Estamos consultando las facturas del periodo.',
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false,
+        didOpen: () => this.$swal.showLoading()
+      });
+
+      try {
+        // The regional status filter depends on the report for the selected dates.
+        const needsRegionalFilter = Boolean(String(this.filters.q || '').trim()) || this.statusFilter !== 'all';
+        const periodKey = this.reportPeriodKey(start, end);
+        if (needsRegionalFilter && this.loadedReportPeriod !== periodKey) {
+          await this.loadReport();
+          if (this.error || this.loadedReportPeriod !== periodKey) {
+            throw new Error('No se pudo actualizar el estado de las regionales para ese periodo.');
+          }
+        }
+
+        const params = new URLSearchParams({ fechaInicio: start, fechaFin: end });
+        ['codigoSucursal', 'puntoVenta'].forEach((key) => {
+          const value = this.filters[key];
+          if (value !== '' && value !== null && value !== undefined) params.set(key, value);
+        });
+        const response = await this.$admin.$get('ventas/reportes/incidencias-facturas?' + params.toString(), { timeout: 180000 });
+        if (!Array.isArray(response?.incidencias)) {
+          throw new Error('El servidor no devolvió el detalle de incidencias.');
+        }
+
+        const names = new Map(this.branchRows.map((branch) => [
+          incidentBranchKey(branch.codigoSucursal, branch.puntoVenta),
+          branch.displayName || branch.sucursalNombre || branch.nombre
+        ]));
+        const query = String(this.filters.q || '').trim();
+        const hasRegionalFilter = Boolean(query) || this.statusFilter !== 'all';
+        const allowed = hasRegionalFilter
+          ? new Set(this.filteredOperationalBranches.map((branch) => incidentBranchKey(branch.codigoSucursal, branch.puntoVenta)).filter(Boolean))
+          : null;
+        const report = groupInvoiceIncidents(response.incidencias, names, allowed);
+        const scopeParts = [response.alcance === 'cuenta' ? 'Cuenta autorizada' : 'Regionales autorizadas'];
+        if (query) scopeParts.push('Búsqueda: ' + query);
+        if (this.statusFilter !== 'all') {
+          const labels = { cerrada: 'Sin observaciones', pendiente: 'Con pendientes', diferencia: 'Con observaciones', sin_ventas: 'Sin ventas' };
+          scopeParts.push('Estado regional: ' + (labels[this.statusFilter] || this.statusFilter));
+        }
+        if (this.filters.codigoSucursal !== '' && this.filters.codigoSucursal != null) scopeParts.push('Sucursal: ' + this.filters.codigoSucursal);
+        if (this.filters.puntoVenta !== '' && this.filters.puntoVenta != null) scopeParts.push('Punto: ' + this.filters.puntoVenta);
+
+        const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+        drawInvoiceIncidentTables(doc, autoTable, report, scopeParts.join(' | '), (value) => this.formatCurrency(value));
+        const pageWidth = doc.internal.pageSize.getWidth();
+        const pageHeight = doc.internal.pageSize.getHeight();
+        const pageCount = doc.internal.getNumberOfPages();
+        for (let page = 1; page <= pageCount; page += 1) {
+          doc.setPage(page);
+          await this.drawPdfHeader(doc);
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(12);
+          doc.setTextColor(25, 54, 76);
+          doc.text('REPORTE DE INCIDENCIAS DE FACTURACIÓN', pageWidth / 2, 32, { align: 'center' });
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(9);
+          doc.text('Periodo: ' + incidentDateLabel(start) + ' al ' + incidentDateLabel(end), pageWidth / 2, 38, { align: 'center' });
+        }
+        this.drawPdfFooter(doc, this.currentPdfUserLabel(), this.currentPdfTimestamp());
+        for (let page = 1; page <= pageCount; page += 1) {
+          doc.setPage(page);
+          doc.setFontSize(7.2);
+          doc.setTextColor(90, 90, 90);
+          doc.text('Página ' + page + ' de ' + pageCount, pageWidth / 2, pageHeight - 7, { align: 'center' });
+        }
+        this.$swal.close();
+        doc.save('incidencias-facturas-' + start + '-' + end + '.pdf');
+      } catch (error) {
+        this.$swal.close();
+        this.$swal.fire({
+          icon: 'error',
+          title: 'No se pudo generar el PDF',
+          text: error?.code === 'ECONNABORTED'
+            ? 'La consulta tardó demasiado. Prueba con un periodo más corto.'
+            : (error?.response?.data?.message || error?.message || 'Intenta nuevamente.')
+        });
+      } finally {
+        this.exportIncidentPdfLoading = false;
+      }
+    },
     async downloadResumenPdf() {
       if (this.exportPdfLoading) {
         return;
@@ -6661,6 +6776,12 @@ export default {
   border-color: #8ad4ce;
   background: linear-gradient(180deg, #effcfb 0%, #dff6f3 100%);
   color: #087c7b;
+}
+
+.incident-report-btn {
+  border-color: #a3bce9;
+  background: linear-gradient(180deg, #f1f6ff 0%, #e1ebff 100%);
+  color: #2356a1;
 }
 
 .toolbar-filter-btn {
