@@ -1,4 +1,4 @@
-const INCIDENT_TYPES = ['OBSERVADA', 'RECHAZADA', 'PENDIENTE'];
+const INCIDENT_TYPES = ['OBSERVADA', 'RECHAZADA', 'PENDIENTE', 'POR_VERIFICAR'];
 
 export function incidentBranchKey(code, point) {
   if (code === null || code === undefined || code === '' || !/^\d+$/.test(String(code))) return null;
@@ -14,7 +14,7 @@ export function incidentDateLabel(value) {
 
 export function groupInvoiceIncidents(rows, branchNames = new Map(), allowedBranches = null) {
   const groups = new Map();
-  const counts = { OBSERVADA: 0, RECHAZADA: 0, PENDIENTE: 0 };
+  const counts = { OBSERVADA: 0, RECHAZADA: 0, PENDIENTE: 0, POR_VERIFICAR: 0 };
   let totalCents = 0;
 
   rows.forEach((row) => {

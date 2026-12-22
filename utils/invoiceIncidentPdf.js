@@ -9,16 +9,24 @@ export function drawInvoiceIncidentTables(doc, autoTable, report, scope, formatC
   doc.setTextColor(65, 78, 94);
   const scopeLines = doc.splitTextToSize(scope, doc.internal.pageSize.getWidth() - 20);
   doc.text(scopeLines.slice(0, 2), 10, 44);
+  const verification = report.verificacionSefe;
+  if (verification) {
+    const date = new Date(verification.consultadoEn);
+    const when = Number.isNaN(date.getTime()) ? '' : date.toLocaleString('es-BO', { timeZone: 'America/La_Paz' });
+    const line = 'Consulta SEFE: ' + when + ' | Por verificar en este reporte: ' + (report.counts.POR_VERIFICAR || 0);
+    doc.text(line, 10, 46 + Math.min(scopeLines.length, 2) * 3);
+  }
 
   autoTable(doc, {
-    startY: scopeLines.length > 1 ? 52 : 48,
+    startY: verification ? (scopeLines.length > 1 ? 58 : 54) : (scopeLines.length > 1 ? 52 : 48),
     margin,
     theme: 'grid',
-    head: [['Observadas', 'Rechazadas', 'Pendientes', 'Total incidencias', 'Importe de incidencias']],
+    head: [['Observadas', 'Rechazadas', 'Pendientes', 'Por verificar', 'Total registros', 'Importe registros']],
     body: [[
       String(report.counts.OBSERVADA),
       String(report.counts.RECHAZADA),
       String(report.counts.PENDIENTE),
+      String(report.counts.POR_VERIFICAR || 0),
       String(report.count),
       formatCurrency(report.totalCents / 100)
     ]],
@@ -41,7 +49,7 @@ export function drawInvoiceIncidentTables(doc, autoTable, report, scope, formatC
     }
     const [branch, point] = (group.code || '').split('-');
     const location = branch ? 'Sucursal ' + branch + ' · PV ' + point : 'Sin código de sucursal';
-    const groupLabel = `${group.regional}  |  ${location}  |  ${group.rows.length} incidencia(s)  |  ${formatCurrency(group.totalCents / 100)}`;
+    const groupLabel = `${group.regional}  |  ${location}  |  ${group.rows.length} registro(s)  |  ${formatCurrency(group.totalCents / 100)}`;
     autoTable(doc, {
       startY,
       margin,
@@ -56,7 +64,7 @@ export function drawInvoiceIncidentTables(doc, autoTable, report, scope, formatC
         row.codigoOrden || 'Sin orden',
         row.persona || 'Sin usuario',
         row.cliente || 'Sin cliente',
-        `${row.tipo}\n${row.motivo || row.estadoFactura || '-'}`,
+        `${row.tipo.replace('_', ' ')}\n${row.motivo || row.estadoFactura || '-'}`,
         row.medioPago || '-',
         formatCurrency(row.importeCentavos / 100)
       ]),

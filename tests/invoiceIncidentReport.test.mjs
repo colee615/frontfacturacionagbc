@@ -24,7 +24,7 @@ test('agrupa y filtra regionales conservando los centavos', () => {
   const report = groupInvoiceIncidents(rows, new Map([['000-0', 'La Paz']]), new Set(['000-0']));
   assert.equal(report.count, 2);
   assert.equal(report.totalCents, 30);
-  assert.deepEqual(report.counts, { OBSERVADA: 1, RECHAZADA: 1, PENDIENTE: 0 });
+  assert.deepEqual(report.counts, { OBSERVADA: 1, RECHAZADA: 1, PENDIENTE: 0, POR_VERIFICAR: 0 });
   assert.equal(report.groups[0].regional, 'La Paz');
   assert.equal(incidentBranchKey(0, 0), '000-0');
   assert.equal(incidentBranchKey(null, 0), null);
@@ -35,7 +35,7 @@ test('rechaza respuestas incompletas y genera tablas de varias páginas', () => 
   assert.throws(() => groupInvoiceIncidents([incident({ importeCentavos: null })]));
   const rows = Array.from({ length: 80 }, (_, index) => incident({
     numeroFactura: String(7000 + index), importeCentavos: 2500 + index,
-    tipo: ['OBSERVADA', 'RECHAZADA', 'PENDIENTE'][index % 3]
+    tipo: ['OBSERVADA', 'RECHAZADA', 'PENDIENTE', 'POR_VERIFICAR'][index % 4]
   }));
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   drawInvoiceIncidentTables(doc, autoTable, groupInvoiceIncidents(rows), 'Regionales autorizadas', currency);

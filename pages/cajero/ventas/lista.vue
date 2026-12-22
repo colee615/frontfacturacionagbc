@@ -6159,6 +6159,15 @@ export default {
           const value = this.filters[key];
           if (value !== '' && value !== null && value !== undefined) params.set(key, value);
         });
+        const query = String(this.filters.q || '').trim();
+        const hasRegionalFilter = Boolean(query) || this.statusFilter !== 'all';
+        const allowed = hasRegionalFilter
+          ? new Set(this.filteredOperationalBranches.map((branch) => incidentBranchKey(branch.codigoSucursal, branch.puntoVenta)).filter(Boolean))
+          : null;
+        if (allowed !== null) {
+          params.set('filtrarAmbitos', '1');
+          allowed.forEach((key) => params.append('ambitos[]', key));
+        }
         const response = await this.$admin.$get('ventas/reportes/incidencias-facturas?' + params.toString(), { timeout: 180000 });
         if (!Array.isArray(response?.incidencias)) {
           throw new Error('El servidor no devolvió el detalle de incidencias.');
@@ -6168,12 +6177,8 @@ export default {
           incidentBranchKey(branch.codigoSucursal, branch.puntoVenta),
           branch.displayName || branch.sucursalNombre || branch.nombre
         ]));
-        const query = String(this.filters.q || '').trim();
-        const hasRegionalFilter = Boolean(query) || this.statusFilter !== 'all';
-        const allowed = hasRegionalFilter
-          ? new Set(this.filteredOperationalBranches.map((branch) => incidentBranchKey(branch.codigoSucursal, branch.puntoVenta)).filter(Boolean))
-          : null;
         const report = groupInvoiceIncidents(response.incidencias, names, allowed);
+        report.verificacionSefe = response.verificacionSefe || null;
         const scopeParts = [response.alcance === 'cuenta' ? 'Cuenta autorizada' : 'Regionales autorizadas'];
         if (query) scopeParts.push('Búsqueda: ' + query);
         if (this.statusFilter !== 'all') {
